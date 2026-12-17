@@ -175,6 +175,34 @@ export const loot = [
   ["Roller skate", 85, 1, "box", "f65784"],
   ["Jam jar", 45, 1, "can", "e95b75"],
   ["Mystery parcel", 155, 2, "gift", "42b5b5"],
+  ["Bed", 620, 5, "bed", "6999ad"],
+  ["Dining table", 345, 4, "table", "ad7857"],
+  ["Bookcase", 470, 4, "shelf", "6b5046"],
+  ["Hay bale", 165, 3, "hay", "f2cc53"],
+  ["Persian rug", 255, 3, "rug", "80558a"],
+  ["Floor lamp", 145, 2, "lamp", "eaaa55"],
+  ["Houseplant", 90, 2, "plant", "4f9a66"],
+  ["Dining chair", 120, 2, "chair", "af7155"],
+  ["Pillow", 65, 1, "pillow", "ffefcd"],
+  ["Cookbook", 55, 1, "books", "bd5363"],
+  ["Glass of water", 35, 1, "glass", "96e3ff"],
+  ["Blender", 125, 2, "blender", "e74b42"],
+  ["Hiding box", 20, 2, "crate", "c98d4a"],
+  ["Trampoline", 135, 4, "trampoline", "3ac9b1"],
+  ["Sprinkler", 15, 1, "sprinkler", "349cb8"],
+  ["Seesaw", 150, 4, "seesaw", "ea8544"],
+  ["Ball launcher", 50, 2, "launcher", "6bb059"],
+  ["Firework", 35, 1, "rocket", "ed655b"],
+  ["Shopping cart", 55, 4, "cart", "88aacc"],
+  ["Robot vacuum", 90, 2, "vac", "ecefff"],
+  ["Skateboard", 45, 2, "board", "d84143"],
+  ["Lawn mower", 110, 4, "mower", "e54242"],
+  ["Family car", 1100, 5, "car", "6985be"],
+  ["Kitchen island", 540, 5, "counter", "6bacac"],
+  ["Pool float", 40, 2, "float", "ff8661"],
+  ["Tent", 130, 4, "tent", "ed863d"],
+  ["Top hat", 65, 1, "tophat", "333355"],
+  ["Display stand", 165, 4, "display", "d35577"],
 ];
 export const hats = [
   "No hat",
@@ -254,3 +282,29 @@ export const bin = (i) => ({
 });
 export const inside = (o, h) =>
   Math.abs(o.x - h.x) < 10 && Math.abs(o.z - h.z) < 7;
+
+export const weightOf = (o) => loot[o.id][2];
+export const fragile = (id) =>
+  [13, 17, 23, 26, 29, 32, 35, 43, 49, 55, 65, 70].includes(id);
+export const sofaID = 51;
+export const vehicleID = 78;
+export const propertyID = {
+  bed: 60,
+  table: 61,
+  sofa: sofaID,
+  shelf: 62,
+  counter: 83,
+  car: 82,
+  hay: 63,
+};
+export const propID = {
+  1: 73,
+  2: 74,
+  3: 71,
+  4: 72,
+  8: 75,
+  9: 44,
+  10: 76,
+  11: 77,
+};
+export const atHome = (p) => !p.bag.length && distance(p, bin(p.i)) < 2.48;

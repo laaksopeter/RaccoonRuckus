@@ -593,7 +593,6 @@ export function npc(kind, theme) {
       0.594,
     );
     for (let s of [-1, 1]) {
-      ball(g, ink, s * 0.232, 1.948, 0.536, 0.064, 0.084, 0.043);
       if (kind === 3) ring(g, ink, s * 0.229, 1.953, 0.594, 0.167, 0.12);
     }
     ball(g, "eb8769", 0, 1.82, 0.593, 0.117, 0.088, 0.097);
@@ -603,10 +602,18 @@ export function npc(kind, theme) {
       ball(g, "ffdc59", 0, 2.492, 0.635, 0.12);
     }
     if (kind === 3) ball(g, "d9d7d3", 0, 2.59, -0.17, 0.321);
-    if (kind === 2) g.scale.setScalar(0.71);
-    tube(g, "ffde76", 0.56, 1.19, 0.4, 0.123, 0.563).rotation.x = Math.PI / 2;
+    if (kind === 2) g.scale.setScalar(0.79);
+    if (kind >= 6)
+      tube(g, "ffde76", 0.56, 1.19, 0.4, 0.123, 0.563).rotation.x = Math.PI / 2;
   }
-  return bake(g);
+  bake(g);
+  if (!dog && !cat) {
+    const eyes = group(g, 0, 1.948, 0);
+    for (let s of [-1, 1])
+      ball(eyes, ink, s * 0.232, 0, 0.536, 0.074, 0.084, 0.05);
+    g.userData.eyes = bake(eyes);
+  }
+  return g;
 }
 export function vehicle(t) {
   let g = group();
@@ -641,4 +648,47 @@ export function vehicle(t) {
     }
   }
   return bake(g);
+}
+
+export function controlTruck(parent) {
+  const truck = group(parent);
+  box(truck, "3d577a", 0, 0.73, -0.85, 2.7, 0.8, 4.59, 0.12);
+  box(truck, "f2e9cc", 0, 1.22, -2.31, 2.64, 1.46, 1.61, 0.16);
+  box(truck, "25355b", 0, 1.93, -2.23, 2.56, 1.01, 1.58, 0.14);
+  box(truck, "f5e7cb", 0, 2.46, -2.19, 2.73, 0.19, 1.77, 0.12);
+  box(truck, "486589", 0, 2.61, -2.23, 1.78, 0.17, 0.46, 0.08);
+  for (const d of [-1, 1]) {
+    box(
+      truck,
+      d > 0 ? "ff5347" : "7dcafa",
+      d * 0.47,
+      2.76,
+      -2.23,
+      0.76,
+      0.24,
+      0.42,
+      0.08,
+    );
+    box(truck, "ffe67e", d * 0.87, 1.1, -3.131, 0.59, 0.31, 0.09, 0.05);
+    box(truck, "f5e9c9", d * 1.32, 1.06, -0.81, 0.078, 0.45, 4.3);
+    for (const j of [-2.29, 0.52]) {
+      tube(truck, ink, d * 1.24, 0.48, j, 0.498, 0.35, 1, 12).rotation.z =
+        Math.PI / 2;
+      tube(truck, "92a6c3", d * 1.44, 0.48, j, 0.269, 0.1).rotation.z =
+        Math.PI / 2;
+    }
+    ball(truck, "28787d", d * 1.37, 1.11, -2.17, 0.042, 0.15, 0.21);
+    for (const j of [-1, 0, 1])
+      ball(
+        truck,
+        "28787d",
+        d * 1.37,
+        1.33,
+        -2.17 + j * 0.17,
+        0.042,
+        0.077,
+        0.074,
+      );
+  }
+  return bake(truck);
 }

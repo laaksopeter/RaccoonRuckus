@@ -11,8 +11,18 @@ import {
   bin,
   events,
   clamp,
+  distance,
 } from "./catalog.js";
-import { awards, prompt, load, bagValue, missionProgress } from "./game.js";
+import { describe, asleep, ownerAt, rugUnder } from "./stealth.js";
+import {
+  capacity,
+  bulk,
+  awards,
+  prompt,
+  load,
+  bagValue,
+  missionProgress,
+} from "./game.js";
 export const ui = document.querySelector("#ui"),
   $ = (s) => document.querySelector(s);
 const icons = {
@@ -197,7 +207,8 @@ export function lobby(c, room, p) {
 export function howto(back) {
   let controls = [
     ["Move · sprint · sneak", "WASD / arrows · Shift · V"],
-    ["Grab · drop · tag", "E"],
+    ["Start lift · cancel · tag", "E"],
+    ["Cycle targets · set down", "B · G"],
     ["Ride · help · rescue · interact", "F"],
     ["Throw · sniff for loot", "Q · R"],
     ["Jump / vault · tackle", "Space · C"],
@@ -207,14 +218,14 @@ export function howto(back) {
   ];
   panel(
     "How to play",
-    "<p>Follow the colored ring under your raccoon. Grab loot, then run up to your matching bin to bank it automatically. Gold sparkles mark valuables.</p>" +
+    "<p>Watch the sleepers. Hold V before stepping on worn boards or lifting something. Tap E once and stay close until the lift finishes. B selects another nearby object. Carry it home to your colored bin.</p>" +
       controls
         .map(
           ([t, k]) =>
             '<div class="listrow">' + t + " <kbd>" + k + "</kbd></div>",
         )
         .join("") +
-      '<h3 class="section">Make a clean getaway</h3><p>Stay out of sight, slip through doorways or jump over a windowsill. Sprinting, alarms and thrown loot attract attention. A question mark means a resident is investigating. An exclamation mark means run!</p><p>Use a cart to carry 12 slots. Press F beside a loaded friend to help carry heavy loot for half the payout. Tap Grab repeatedly to escape a cage. Dash into a rival to make them drop something. Banked loot stays safe.</p><h3>On a controller</h3><p>Left stick moves, right stick rotates. A jumps, B dives, X grabs and Y interacts. Bumpers throw and sniff. Hold right trigger to sprint or left to sneak. Press a stick to play dead or set a trap.</p><h3>On touchscreens</h3><p>Drag the left stick gently to sneak, all the way to sprint. Use the buttons on the right. Landscape works best.</p>' +
+      '<h3 class="section">Leave them sleeping</h3><p>The sleep meter fills with noise. Rugs soften footsteps. Wait for the resident to face the sink, slip behind a sofa or hide in a box. A flashlight shows where you can be seen. If the chase starts, break sight before banking. An undetected trip earns 25% extra.</p><h3>Leave the table bare</h3><p>Take the glass before the table or it may fall and chip. A rug is valuable quiet flooring until you roll it up. Throw a ball, trigger a radio or ring the bell to draw someone away. G sets things down quietly while sneaking.</p><p>F mounts or parks a ride. Hop off to steal. Carts can carry 12 slots and keep their cargo when parked. Load one while stopped, or throw small loot into it. F helps a friend lift a heavy object for half the base price. Heavy loads prevent jumping and dashing.</p><p>A resident carries you to a cage. Animal control is already on the way. Tap Grab when the needle is green to open three latches. Every wiggle helps. Call with X to mark your cage for friends. A rescuer can press F beside you. If the truck takes you away, you return five seconds later with your banked score.</p><h3>Play dirty</h3><p>Dash into a rival to knock them down. The thud draws attention, and a resident can catch a dazed raccoon. With empty paws, use F to lift a downed rival and Q to toss them. Tap E to recover faster if you get hit. Teammates are safe from each other.</p><h3>On a controller</h3><p>Left stick moves, right stick rotates. A jumps, B dives, X grabs and Y interacts. Bumpers throw and sniff. Right trigger sprints, left sneaks. D-pad up cycles targets and down sets an item down.</p><h3>On touchscreens</h3><p>Tap Sneak to toggle quiet movement. Use Next to choose an item. Tap Grab and wait for the lift. Landscape works best.</p>' +
       btn(back, "Got it"),
     back,
   );
@@ -339,12 +350,23 @@ export function score(g, i, online, earned, stars) {
       rows +
       "<p>" +
       p.count +
-      (p.guard ? " tags" : " items banked") +
+      (p.guard ? " tags" : p.count === 1 ? " item banked" : " items banked") +
       " · " +
       p.steals +
       " steals · " +
       p.assists +
-      ' assists</p><h3>Den earnings <span class="cash">+' +
+      " assists · " +
+      p.knockouts +
+      " KOs</p><p>" +
+      p.clean +
+      " quiet hauls · " +
+      p.wakes +
+      " woken · " +
+      p.spotted +
+      " sightings · " +
+      p.escapes +
+      " escapes</p>" +
+      '<h3>Den earnings <span class="cash">+' +
       money(earned) +
       "</span></h3>" +
       (i === 0
@@ -374,10 +396,19 @@ export function hud() {
       ["Call", 64],
       ["Flop", 128],
       ["Trap", 256],
+      ["Next", 512],
+      ["Set down", 1024],
     ]
       .map(([n, b]) => '<button data-bit="' + b + '">' + n + "</button>")
       .join("") +
-    "</div></div></div>";
+    "<button data-sneak>Sneak</button></div></div></div>";
+}
+function ridesLabel(p, target) {
+  return p.ride % 4 === 0
+    ? target
+      ? "Stop to load · " + target
+      : "Park cart to stash your load"
+    : "Hop off to steal · loud indoors";
 }
 export function updateHUD(g, me, yaw) {
   let p = g.players[me],
@@ -390,6 +421,34 @@ export function updateHUD(g, me, yaw) {
       (h) => Math.abs(p.x - h.x) < 10 && Math.abs(p.z - h.z) < 7,
     );
   let info = prompt(g, p);
+  const house =
+    inHouse ||
+    g.w.houses.find(
+      (h) => Math.abs(p.x - h.x) < 11.6 && Math.abs(p.z - h.z) < 9.9,
+    );
+  const resident = house && ownerAt(g, house.i);
+  const quiet = p.sneak || rugUnder(g, p);
+  const attention =
+    resident && asleep(resident) && !p.exposure
+      ? resident.wake
+      : p.exposure * 100;
+  const warning =
+    p.chased > 0
+      ? "Break sight"
+      : p.exposure > 0.1
+        ? "In sight"
+        : p.hidden
+          ? "Hidden"
+          : p.sneak
+            ? "Sneaking"
+            : quiet
+              ? "On rug"
+              : p.noise > 4
+                ? "Loud"
+                : "Quiet";
+  const state = resident ? describe(resident) : "Street";
+  const worry = attention > 60 || p.chased > 0;
+
   $("#stats").innerHTML =
     '<div class="score" style="color:' +
     c +
@@ -401,7 +460,7 @@ export function updateHUD(g, me, yaw) {
       : "Bag " +
         load(g, p) +
         "/" +
-        (p.ride >= 0 && p.ride % 4 === 0 ? 12 : 5) +
+        capacity(p) +
         " · " +
         money(bagValue(g, p))) +
     '</span><div class="meter"><i style="width:' +
@@ -409,17 +468,19 @@ export function updateHUD(g, me, yaw) {
     "%;background:" +
     c +
     '"></i></div><span class="tiny">' +
-    (danger
-      ? "CHASE!"
-      : p.hidden
-        ? "Hidden"
-        : p.sneak
-          ? "Sneaking"
-          : p.noise > 4
-            ? "Noisy"
-            : "Quiet") +
-    (inHouse ? " · Alert " + Math.round(g.heat[inHouse.i]) + "%" : "") +
-    "</span>";
+    warning +
+    " · " +
+    state +
+    '</span><div class="meter"><i style="width:' +
+    Math.round(attention) +
+    "%;background:" +
+    (worry ? "#ff8360" : "#ffd05c") +
+    '"></i></div><span class="tiny">' +
+    (resident && asleep(resident) && !p.exposure
+      ? "Wake risk "
+      : "Visibility ") +
+    Math.round(attention) +
+    "%</span>";
   $("#clock").innerHTML =
     '<div class="time" style="color:' +
     (m !== 6 && time <= 30 ? "#ff8678" : "") +
@@ -468,8 +529,8 @@ export function updateHUD(g, me, yaw) {
                 "/7 · Thieves " +
                 money(total - g.players[0].count) +
                 " / $2,000"
-              : g.time < 13
-                ? "Grab loot and return to your bin"
+              : g.time < 24
+                ? "Sneak past sleepers · Grab furniture or valuables"
                 : g.event >= 0
                   ? events[g.event][0] +
                     " · " +
@@ -479,25 +540,70 @@ export function updateHUD(g, me, yaw) {
   if (g.c.mission >= 0)
     promptText =
       missions[g.c.mission][1] + " " + missionProgress(g, p).join(" / ");
-  $("#notice").textContent = p.cage
-    ? "Tap Grab to escape!"
-    : danger
-      ? "Run! Someone spotted you."
-      : info.o && !p.guard
-        ? info.grab
-        : info.v
-          ? "Use · " + info.v.label
-          : promptText;
-  $("#guide").innerHTML = [
-    ["WASD", "Move"],
-    ["E", p.guard ? "Tag" : info.o ? "Grab" : p.bag.length ? "Drop" : "Grab"],
-    ["F", info.v?.label || "Use"],
-    ["Q", "Throw"],
-    ["Space", "Jump"],
-    ["C", "Dash"],
-    ["R", p.scent ? Math.ceil(p.scent) + "s" : "Sniff"],
-    ["Shift", "Sprint"],
-  ]
+  const lift = g.items[p.lift];
+  const target = info.o && !p.guard ? info.grab : "";
+  $("#notice").textContent = p.depart
+    ? "Animal control · Back in " + Math.ceil(p.depart) + "s"
+    : p.carrier >= 0
+      ? "Caught · Animal control in " + Math.ceil(p.cage) + "s · Call for help!"
+      : p.cage
+        ? "Grab in green · " +
+          Math.floor(p.locks) +
+          "/3 latches · " +
+          (p.howl ? "Help requested!" : "Call for help")
+        : p.ko
+          ? "Knocked out · " + p.ko.toFixed(1) + "s · Tap Grab to recover"
+          : p.holding >= 0
+            ? "Aim and throw · Grab to let go"
+            : info.v?.opponent
+              ? "Use · Lift " + info.v.opponent.name + " before they recover"
+              : p.chased > 0
+                ? "Spotted! Lose them before banking · " +
+                  p.chased.toFixed(1) +
+                  "s"
+                : lift
+                  ? (p.delicate ? "Quiet lift · " : "Lifting · ") +
+                    loot[lift.id][0] +
+                    " " +
+                    Math.floor(p.progress * 100) +
+                    "%"
+                  : p.hidden
+                    ? "Hidden · move to leave"
+                    : p.ride >= 0
+                      ? ridesLabel(p, target)
+                      : target
+                        ? target +
+                          (info.v ? "   /   Use · " + info.v.label : "")
+                        : info.v
+                          ? "Use · " + info.v.label
+                          : p.bag.length
+                            ? (p.hot
+                                ? "Take your haul home"
+                                : "Quiet haul · +25% if unseen") +
+                              " · " +
+                              loot[g.items[p.bag.at(-1)].id][0]
+                            : promptText;
+  $("#guide").innerHTML = (
+    p.cage
+      ? [
+          ["E", "Work latch"],
+          ["X", "Call for help"],
+        ]
+      : [
+          ["V", "Sneak"],
+          ["E", p.guard ? "Tag" : p.lift >= 0 ? "Cancel" : "Grab"],
+          ["B", "Next"],
+          ["F", info.v?.label || "Use"],
+          ["C", "Dash"],
+          [
+            "Q",
+            p.holding >= 0 ? "Toss rival" : bulk(g, p) ? "Set down" : "Throw",
+          ],
+          ...(p.bag.length ? [["G", "Set down"]] : []),
+          ["R", "Sniff"],
+          ["Space", "Jump"],
+        ]
+  )
     .map(([k, v]) => "<span><kbd>" + k + "</kbd> " + v + "</span>")
     .join("");
   let a = $("#map").getContext("2d");
@@ -508,7 +614,11 @@ export function updateHUD(g, me, yaw) {
   a.rotate(yaw);
   a.scale(4.42, 4.42);
   for (let h of g.w.houses) {
-    a.fillStyle = g.heat[h.i] > 55 ? "#8e4554" : "#424e76";
+    a.fillStyle = asleep(ownerAt(g, h.i))
+      ? "#424e76"
+      : g.heat[h.i] > 55
+        ? "#a7404c"
+        : "#8e6647";
     a.fillRect(h.x - 10, h.z - 7, 20, 14);
   }
   for (let o of g.items)
@@ -518,11 +628,21 @@ export function updateHUD(g, me, yaw) {
         (m === 3 && p.list.includes(o.id)) ||
         (m === 2 && o.id === 19) ||
         (m === 4 && o.id === 20) ||
-        loot[o.id][1] >= 190)
+        (p.scan > 0 && loot[o.id][1] >= 190))
     ) {
       a.fillStyle = "#ffe680";
       a.fillRect(o.x - 0.43, o.z - 0.43, 0.86, 0.86);
     }
+  for (const a of g.actors) {
+    if (a.kind > 3) continue;
+    aCtx(a);
+  }
+  function aCtx(n) {
+    a.fillStyle = asleep(n) ? "#94aeef" : n.mad ? "#ff4634" : "#ffca52";
+    a.beginPath();
+    a.arc(n.x, n.z, 0.83, 0, 2 * Math.PI);
+    a.fill();
+  }
   for (let q of g.players) {
     let b = bin(q.i);
     a.fillStyle = colors[q.i];
@@ -530,6 +650,11 @@ export function updateHUD(g, me, yaw) {
     a.beginPath();
     a.arc(q.x, q.z, q.i === me ? 1.46 : 1.01, 0, Math.PI * 2);
     a.fill();
+    if (q.cage) {
+      a.strokeStyle = "#ffbe54";
+      a.lineWidth = 0.5;
+      a.strokeRect(q.x - 1.9, q.z - 1.9, 3.8, 3.8);
+    }
     if (q.i === me) {
       a.lineWidth = 0.49;
       a.strokeStyle = "white";

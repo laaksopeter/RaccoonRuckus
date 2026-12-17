@@ -1,3 +1,25 @@
+import { capture, escort, free, locked, captive, linedUp } from "./rescue.js";
+import {
+  downedRival,
+  hoist,
+  release,
+  untangle,
+  checkHit,
+  tumble,
+  syncRiders,
+} from "./brawl.js";
+import {
+  asleep,
+  noise,
+  footsteps,
+  creakUnder,
+  household,
+  inhabitant,
+  resident,
+  returnGlass,
+  message,
+} from "./stealth.js";
+export { message } from "./stealth.js";
 import {
   bin,
   clamp,
@@ -7,12 +29,22 @@ import {
   names,
   money,
   inside,
+  fragile,
+  weightOf,
   rides,
   actions,
   events,
   missions,
 } from "./catalog.js";
-import { visible, slide, floor, route, barrier, createWorld } from "./world.js";
+import {
+  visible,
+  slide,
+  floor,
+  route,
+  barrier,
+  createWorld,
+  syncFurniture,
+} from "./world.js";
 export const use = 1,
   toss = 2,
   jump = 4,
@@ -21,7 +53,9 @@ export const use = 1,
   interact = 32,
   call = 64,
   playDead = 128,
-  trap = 256;
+  trap = 256,
+  cycle = 512,
+  setDown = 1024;
 export const DT = 1 / 30;
 const nearest = (objs, p, test = () => true, range = Infinity) => {
   let result;
@@ -42,7 +76,7 @@ export const defaults = {
   mission: -1,
   seed: 1,
 };
-const motion = (o) => ({ ...o, y: 0, vx: 0, vz: 0, vy: 0 });
+const motion = (o) => ({ ...o, y: o.y ?? 0, vx: 0, vz: 0, vy: 0 });
 export function newGame(conf, roster = []) {
   let c = { ...defaults, ...conf },
     w = createWorld(c),
@@ -69,7 +103,13 @@ export function newGame(conf, roster = []) {
       energy: 100,
       ride: -1,
       stun: 0,
-      safe: 2,
+      safe: 0,
+      ko: 0,
+      brace: 0,
+      knockouts: 0,
+      heldBy: -1,
+      holding: -1,
+      tossed: false,
       dive: 0,
       cool: 0,
       scan: 0,
@@ -85,7 +125,18 @@ export function newGame(conf, roster = []) {
       count: 0,
       visited: 0,
       piano: 0,
-      combo: 0,
+      wakes: 0,
+      spotted: 0,
+      hot: false,
+      exposure: 0,
+      chased: 0,
+      stride: 0,
+      board: false,
+      lift: -1,
+      pick: -1,
+      progress: 0,
+      delicate: false,
+      clean: 0,
       comboTime: 0,
       help: -1,
       steals: 0,
@@ -105,6 +156,13 @@ export function newGame(conf, roster = []) {
       album: [],
       trouble: 0,
       cage: 0,
+      carrier: -1,
+      locks: 0,
+      rattle: 0,
+      penX: 0,
+      penZ: 0,
+      depart: 0,
+      escapes: 0,
       slow: 0,
       walking: false,
       sneak: false,
@@ -118,36 +176,11 @@ export function newGame(conf, roster = []) {
     last: -1,
     spin: 0,
     rest: 0,
+    damaged: false,
+    supported: o.support !== undefined,
   }));
-  const actors = w.actors.map((a, i) => ({
-    ...a,
-    i,
-    angle: 0,
-    mad: 0,
-    target: -1,
-    invest: 0,
-    tx: a.x,
-    tz: a.z,
-    stun: 0,
-    walking: false,
-    friend: 0,
-  }));
-  const cars = [
-    [-10, -1.6],
-    [10, 1.6],
-    [2, -2],
-    [-2, 2],
-    [10, -1.6],
-    [-10, 1.6],
-    [2, 7],
-    [-2, -7],
-  ].map(([x, z], i) => ({
-    ...motion({ x, z }),
-    i,
-    type: i % 4,
-    owner: -1,
-    angle: 0,
-  }));
+  const actors = w.actors.map(resident);
+  const cars = w.vehicles.map((o) => ({ ...motion(o), owner: -1, angle: 0 }));
   return {
     c,
     w,
@@ -169,17 +202,15 @@ export function newGame(conf, roster = []) {
     until: 0,
     next: 27,
     brains: players.map(() => ({ wait: 0, at: 0 })),
-    lastNoise: 0,
+    sounds: [],
   };
 }
-export function message(g, txt, p = -1, kind = "pop") {
-  g.feed.push({ n: ++g.seq, txt, p, kind, t: g.time });
-  if (g.feed.length > 8) g.feed.shift();
-}
+
 const shout = (g, p, txt, kind) => message(g, txt, p.i, kind);
 export const load = (g, p) =>
   p.bag.reduce((s, k) => s + loot[g.items[k].id][2], 0);
-const capacity = (p) => (p.ride >= 0 && p.ride % 4 === 0 ? 12 : 5);
+export const capacity = (p) => (p.ride < 0 ? 5 : [12, 2, 2, 3][p.ride % 4]);
+export const bulk = (g, p) => p.bag.some((k) => weightOf(g.items[k]) >= 3);
 export const value = (g, id) =>
   loot[id][1] *
   ((g.event === 2 && loot[id][2] >= 3) ||
@@ -188,39 +219,104 @@ export const value = (g, id) =>
     : g.event === 4 && id < 10
       ? 3
       : 1);
+export const price = (g, o) =>
+  Math.round(value(g, o.id) * (o.damaged ? 0.38 : 1));
 export const bagValue = (g, p) =>
-  p.bag.reduce((n, k) => n + value(g, g.items[k].id), 0);
-const canSee = (g, a, b) => visible(g.w, a, b, 1.28);
-const nearItem = (g, p) =>
-  nearest(
-    g.items,
-    p,
-    (o) => o.owner === -1 && o.y < 2.3 && canSee(g, p, o),
-    1.95,
-  );
+  p.bag.reduce((n, k) => n + price(g, g.items[k]), 0);
+const canSee = (g, a, b) =>
+  visible(g.w, a, b, 1.54, b.block !== undefined ? b.i : -1);
+const cargo = (g, i) => g.items.filter((o) => o.owner === -3 - i);
+const parked = (g, v) => v.owner === -1 && g.items[v.item].owner === -1;
+export function propLocation(g, o) {
+  if (o.item === null) return o;
+  const item = g.items[o.item];
+  return item.owner === -1 ? item : null;
+}
+const isParkedItem = (g, o) =>
+  o.vehicle === undefined || parked(g, g.cars[o.vehicle]);
+export function reach(o, p) {
+  const x = Math.max(0, Math.abs(o.x - p.x) - (o.width || 0) / 2),
+    z = Math.max(0, Math.abs(o.z - p.z) - (o.depth || 0) / 2);
+  return Math.hypot(x, z);
+}
+function choices(g, p) {
+  const entries = [];
+  for (const o of g.items) {
+    if (
+      o.owner !== -1 ||
+      o.y > 2.25 ||
+      !isParkedItem(g, o) ||
+      reach(o, p) > (o.width ? 1.18 : 1.82) ||
+      !canSee(g, p, o)
+    )
+      continue;
+    const d = distance(o, p),
+      dot =
+        ((o.x - p.x) * Math.sin(p.angle) + (o.z - p.z) * Math.cos(p.angle)) /
+        (d || 1);
+    let rank =
+      d - 0.68 * dot + (o.rug ? 1.38 : o.block !== undefined ? 0.52 : 0);
+    if (o.vehicle !== undefined && cargo(g, o.vehicle).length) rank -= 0.4;
+    entries.push({ o, rank });
+  }
+  return entries.sort((a, b) => a.rank - b.rank).map((e) => e.o);
+}
+function nearItem(g, p) {
+  if (p.lift >= 0) return g.items[p.lift];
+  let all = choices(g, p);
+  return all.find((o) => o.i === p.pick) || all[0];
+}
 function nearUse(g, p) {
-  if (p.ride >= 0) return { label: "Hop off", ride: g.cars[p.ride] };
-  if (p.help >= 0) return { label: "Let go", pal: g.players[p.help] };
-  const pal = nearest(
+  if (p.holding >= 0) return { label: "Let go" };
+  const prisoner = nearest(
     g.players,
     p,
-    (q) =>
-      q !== p &&
-      !q.guard &&
-      (q.cage > 0 || (load(g, q) >= 3 && canSee(g, p, q))),
-    2.3,
+    (q) => q !== p && locked(q) && canSee(g, p, q),
+    2.5,
+  );
+  if (prisoner && !p.guard) return { label: "Rescue", pal: prisoner };
+  const opponent = downedRival(g, p);
+  if (opponent) return { label: "Lift rival", opponent };
+  if (p.ride >= 0)
+    return {
+      label: p.ride % 4 === 0 ? "Park cart" : "Hop off",
+      ride: g.cars[p.ride],
+    };
+  if (p.help >= 0) return { label: "Let go", pal: g.players[p.help] };
+  let pal = nearest(
+    g.players,
+    p,
+    (q) => q !== p && !q.guard && bulk(g, q) && canSee(g, p, q),
+    2.35,
   );
   if (pal) return { label: pal.cage ? "Rescue" : "Help carry", pal };
-  let prop = nearest(g.w.props, p, (o) => canSee(g, p, o), 1.75);
-  let ride = nearest(g.cars, p, (o) => o.owner < 0 && canSee(g, p, o), 2);
-  if (ride && (!prop || distance(ride, p) < distance(prop, p)))
+  let prop = null,
+    at = null,
+    min = 1.76;
+  for (const o of g.w.props) {
+    const pt = propLocation(g, o);
+    if (!pt) continue;
+    let d = distance(pt, p);
+    if (d < min && canSee(g, p, pt)) {
+      min = d;
+      prop = o;
+      at = pt;
+    }
+  }
+  const ride = nearest(g.cars, p, (o) => parked(g, o) && canSee(g, p, o), 2.15);
+  if (ride && (!prop || distance(ride, p) < min))
     return { label: rides[ride.type], ride };
-  if (prop) return { label: actions[prop.type], prop };
+  if (prop) return { label: actions[prop.type], prop, at };
   return null;
 }
 export function prompt(g, p) {
-  let o = nearItem(g, p),
+  const o = nearItem(g, p),
     v = nearUse(g, p);
+  let grab = o ? loot[o.id][0] + " · " + money(price(g, o)) : "Grab";
+  if (o?.vehicle !== undefined && cargo(g, o.vehicle).length)
+    grab = "Unload cart";
+  if (o && weightOf(o) >= 3) grab += " · Heavy";
+  if (o && fragile(o.id)) grab += o.damaged ? " · Chipped" : " · Fragile";
   return {
     o,
     v,
@@ -229,90 +325,309 @@ export function prompt(g, p) {
       : p.cage
         ? "Wiggle out"
         : o
-          ? loot[o.id][0] + " · " + money(value(g, o.id))
+          ? grab
           : p.bag.length
-            ? "Drop"
-            : "Grab",
+            ? "Set down"
+            : grab,
   };
 }
-function noise(g, p, n, at = p) {
-  if (g.event === 1) n *= 0.25;
-  p.noise = Math.max(p.noise, n);
-  p.trouble += n;
-  for (const h of g.w.houses)
-    if (distance(h, at) < 12)
-      g.heat[h.i] = Math.min(100, g.heat[h.i] + n * 1.35);
-  for (const a of g.actors)
-    if (distance(a, at) < n * (a.kind === 3 ? 0.6 : 1) && a.friend <= 0) {
-      a.invest = 4;
-      a.tx = at.x;
-      a.tz = at.z;
-    }
-}
 function ballistic(g, o, dt) {
-  if (o.owner !== -1) return;
+  if (o.owner !== -1 || o.supported) return;
   if (o.y <= 0 && !o.vx && !o.vz && !o.vy) return;
   o.vy -= 19 * dt;
-
-  slide(g.w, o, o.vx * dt, o.vz * dt, 0.24, 0.49);
-  let f = floor(g.w, o);
+  slide(g.w, o, o.vx * dt, o.vz * dt, 0.22, 0.36);
+  const f = floor(g.w, o);
   o.y += o.vy * dt;
   if (o.y <= f) {
-    if (o.vy < -5 && o.last >= 0)
-      noise(g, g.players[o.last], 5 + loot[o.id][2] * 2, o);
+    if (o.vy < -4.8 && o.last >= 0) {
+      const p = g.players[o.last];
+      if (fragile(o.id) && !o.damaged && o.vy < -5.7) {
+        o.damaged = true;
+        shout(g, p, loot[o.id][0] + " chipped · " + money(price(g, o)), "hit");
+      }
+      noise(
+        g,
+        p,
+        Math.min(36, 9 + weightOf(o) * 3 + (fragile(o.id) ? 11 : 0)),
+        o,
+        "crash",
+      );
+    }
     o.y = f;
-    o.vy = o.vy < -3 ? -o.vy * 0.3 : 0;
-    o.vx *= 0.83;
-    o.vz *= 0.83;
+    o.vy = o.vy < -4 ? -o.vy * 0.23 : 0;
+    o.vx *= 0.78;
+    o.vz *= 0.78;
     if (Math.hypot(o.vx, o.vz) < 0.28) o.vx = o.vz = 0;
   }
-  if (o.spin !== undefined) o.spin += Math.hypot(o.vx, o.vz) * dt * 0.55;
+  if (o.block === undefined && !o.rug)
+    o.spin += Math.hypot(o.vx, o.vz) * dt * 0.55;
+}
+function cancelLift(p) {
+  p.lift = -1;
+  p.progress = 0;
+  p.pick = -1;
+}
+function emptySurface(g, o, p) {
+  for (const child of g.items) {
+    if (!child.supported || child.support !== o.i) continue;
+    if (child.owner !== -1) {
+      child.supported = false;
+      continue;
+    }
+    child.supported = false;
+    child.last = p.i;
+    child.vx = (g.rand() - 0.5) * 3.2;
+    child.vz = (g.rand() - 0.5) * 2.4;
+    child.vy = 1.35;
+  }
 }
 export function drop(g, p, power = 0) {
   if (!p.bag.length) return;
   const o = g.items[p.bag.pop()];
+
+  const weight = weightOf(o),
+    big = weight >= 3;
+  let dx = Math.sin(p.angle),
+    dz = Math.cos(p.angle);
   o.owner = -1;
   o.last = p.i;
+  o.supported = false;
   o.x = p.x;
   o.z = p.z;
   o.y = p.y + 1;
-  o.vx = Math.sin(p.angle) * (power || 1.9);
-  o.vz = Math.cos(p.angle) * (power || 1.9);
-  o.vy = power ? 5 : 1;
+  if (big) {
+    // Set large objects down on open ground. They become cover again.
+    let best = null;
+    for (let i = 0; i < 48 && !best; i++) {
+      const r = i % 2 === 0 ? 1 : -1,
+        a = p.angle + (r * Math.ceil((i % 12) / 2) * Math.PI) / 6,
+        offset = [2.42, 1.84, 3.08, 3.65][Math.floor(i / 12)];
+      let x = p.x + Math.sin(a) * offset,
+        z = p.z + Math.cos(a) * offset;
+      let w = (o.width || 1.7) / 2,
+        d = (o.depth || 1.32) / 2;
+      if (
+        Math.abs(x) + w > 29.95 ||
+        Math.abs(z) + d > 24.9 ||
+        !visible(g.w, p, { x, z }, 0.46)
+      )
+        continue;
+      if (
+        g.w.blocks.some(
+          (b) =>
+            b.active &&
+            x + w > b.x1 &&
+            x - w < b.x2 &&
+            z + d > b.z1 &&
+            z - d < b.z2,
+        )
+      )
+        continue;
+      if (
+        g.players.some(
+          (q) => Math.abs(x - q.x) < w + 0.41 && Math.abs(z - q.z) < d + 0.41,
+        )
+      )
+        continue;
+      best = { x, z };
+    }
+    if (o.block !== undefined && !best) {
+      if (!power && p.ride < 0 && load(g, p) + weight <= 5) {
+        p.bag.push(o.i);
+        o.owner = p.i;
+        shout(g, p, "No space · move away from the wall");
+        return;
+      }
+      const origin = g.w.spawns[o.i];
+      best = { x: origin.x, z: origin.z };
+    }
+    Object.assign(o, best || { x: p.x, z: p.z }, {
+      vx: 0,
+      vz: 0,
+      vy: 0,
+      y: 0,
+      spin: 0,
+    });
+    noise(g, p, p.sneak && !power ? 3 : 16, o, "scrape");
+    syncFurniture(g);
+    return;
+  }
+  o.vx = dx * (power || 1.8);
+  o.vz = dz * (power || 1.8);
+  o.vy = power ? 4.55 : 0;
   if (power) {
     p.throws++;
-    noise(g, p, 5);
+    noise(g, p, 3);
     shout(g, p, "Catch!", "throw");
+  } else {
+    o.y = p.y + 0.32;
+    noise(g, p, p.sneak ? 0.4 : 2.6);
   }
 }
-function dismount(g, p) {
+function dismount(g, p, spill = false) {
   if (p.ride < 0) return;
-  let v = g.cars[p.ride];
+  let v = g.cars[p.ride],
+    seat = g.items[v.item];
+  if (v.type === 0 && !spill) {
+    for (let k of p.bag) {
+      let o = g.items[k];
+      o.owner = -3 - v.i;
+      o.x = p.x;
+      o.z = p.z;
+    }
+    if (p.bag.length)
+      shout(g, p, "Cart parked · " + money(bagValue(g, p)) + " inside");
+    p.bag = [];
+  }
+  Object.assign(seat, {
+    x: p.x,
+    z: p.z,
+    y: p.y,
+    owner: -1,
+    last: p.i,
+    vx: 0,
+    vz: 0,
+    vy: 0,
+  });
   v.owner = -1;
-  v.vx = p.vx;
-  v.vz = p.vz;
   p.ride = -1;
-  while (load(g, p) > 5) drop(g, p);
+  while (load(g, p) > 5) drop(g, p, 2);
 }
-function catchPlayer(g, p, by) {
+function take(g, p, o) {
+  if (o.owner !== -1 || !isParkedItem(g, o)) return;
+  if (o.last >= 0 && o.last !== p.i) p.steals++;
+  p.bag.push(o.i);
+  o.owner = p.i;
+  o.supported = false;
+  o.y = o.vx = o.vy = o.vz = 0;
+  if (o.prop !== undefined) g.timers[o.prop] = 0;
+  if (o.block !== undefined) {
+    emptySurface(g, o, p);
+    syncFurniture(g);
+  }
+  const weight = weightOf(o);
+  const careful = p.lift === o.i ? p.delicate : p.sneak;
+  const alarm =
+    o.id === 82 ||
+    (o.id === 60 && asleep(g.actors[o.house * 2])) ||
+    (o.id === 13 && !careful);
+  noise(
+    g,
+    p,
+    alarm ? 66 : careful ? (weight >= 3 ? 5.8 : 1.1) : weight * 3.8 + 4,
+    p,
+    alarm ? "alarm" : weight >= 3 ? "scrape" : "grab",
+  );
+  if (alarm)
+    shout(
+      g,
+      p,
+      o.id === 82
+        ? "Car alarm!"
+        : o.id === 60
+          ? "You took their bed!"
+          : "Alarm clock!",
+      "alarm",
+    );
+  else if (!p.hot)
+    shout(g, p, loot[o.id][0] + " · " + money(price(g, o)), "grab");
+}
+function beginLift(g, p, o) {
+  if (p.ride >= 0 && (Math.hypot(p.vx, p.vz) > 0.6 || p.ride % 4 !== 0)) {
+    shout(
+      g,
+      p,
+      p.ride % 4 === 0 ? "Stop the cart to load" : "Hop off to steal",
+    );
+    return;
+  }
+  if (p.ride >= 0 && (o.vehicle !== undefined || o.id === 82)) {
+    shout(g, p, "Park your ride first");
+    return;
+  }
+  if (o.vehicle !== undefined) {
+    const goods = cargo(g, o.vehicle);
+    if (goods.length) {
+      const top = goods.at(-1);
+      if (load(g, p) + weightOf(top) > capacity(p)) {
+        shout(g, p, "Make room to unload");
+        return;
+      }
+      top.owner = -1;
+      take(g, p, top);
+      return;
+    }
+  }
+  if (load(g, p) + weightOf(o) > capacity(p)) {
+    shout(g, p, "No room · stash it in a cart");
+    return;
+  }
+  if (p.y > 0.24 && o.block !== undefined) {
+    shout(g, p, "Stand beside it to lift");
+    return;
+  }
+  p.pick = o.i;
+  p.lift = o.i;
+  p.progress = 0;
+  p.delicate = p.sneak;
+}
+function advanceLift(g, p, dt) {
+  const o = g.items[p.lift];
+  if (!o) return;
+  if (
+    o.owner !== -1 ||
+    !isParkedItem(g, o) ||
+    reach(o, p) > (o.width ? 1.27 : 1.94) ||
+    !canSee(g, p, o) ||
+    p.stun ||
+    p.dive ||
+    p.hidden ||
+    p.pose
+  ) {
+    cancelLift(p);
+    return;
+  }
+  p.progress +=
+    dt /
+    ([0, 0.28, 0.5, 0.85, 1.2, 1.55][weightOf(o)] * (p.delicate ? 1.34 : 1));
+  if (p.progress >= 1) {
+    take(g, p, o);
+    cancelLift(p);
+  }
+}
+
+function catchPlayer(g, p, by, actor) {
   if (
     p.safe > 0 ||
     p.cage ||
+    p.depart ||
     p.guard ||
     (!p.bag.length && distance(p, bin(p.i)) < 2.48)
   )
     return;
   p.caught++;
-  p.safe = 8;
+  untangle(g, p);
+  p.ko = 0;
+  const brain = g.brains[p.i];
+  brain.skip = brain.target?.i ?? p.bag.at(-1);
+  brain.avoid = household(g, p)?.i;
+  brain.skipUntil = g.time + 13;
+  brain.target = null;
+  brain.hurry = false;
+  brain.wait = 0;
+  p.safe = 3.4;
+  p.chased = 0;
+  p.exposure = 0;
+  p.hot = false;
+  cancelLift(p);
   p.stun = 1.3;
   p.hidden = p.pose = p.dive = 0;
   p.help = -1;
-  dismount(g, p);
+  dismount(g, p, true);
   while (p.bag.length) drop(g, p, 2);
   p.vx = p.vz = p.y = p.vy = 0;
-  if (by === 6) {
-    p.cage = 6;
-    shout(g, p, "Caged! Tap Grab to escape", "hit");
+  if (actor && by !== 4) {
+    capture(g, p, actor);
   } else if (by === 4) {
     p.stun = 2;
     shout(g, p, "Busted by the dog!", "hit");
@@ -330,11 +645,6 @@ function catchPlayer(g, p, by) {
   }
 }
 function grab(g, p, preferred) {
-  if (p.cage) {
-    p.cage = Math.max(0, p.cage - 1);
-    p.safe = 4;
-    return;
-  }
   if (p.guard) {
     let q = nearest(
       g.players,
@@ -346,34 +656,39 @@ function grab(g, p, preferred) {
     else shout(g, p, "Get closer to tag");
     return;
   }
-  let o = preferred || nearItem(g, p);
+  if (p.lift >= 0) {
+    cancelLift(p);
+    return;
+  }
+  const o = preferred || nearItem(g, p);
   if (!o) {
     drop(g, p);
     return;
   }
-  if (load(g, p) + loot[o.id][2] > capacity(p)) {
-    shout(g, p, "Bag full · head home");
-    return;
-  }
-  if (o.last >= 0 && o.last !== p.i) p.steals++;
-  p.bag.push(o.i);
-  o.owner = p.i;
-  o.y = o.vx = o.vy = o.vz = 0;
-  noise(g, p, o.id === 13 ? 16 : p.sneak ? 1 : 3);
-  shout(g, p, loot[o.id][0] + "  +" + money(value(g, o.id)), "grab");
+  beginLift(g, p, o);
 }
 function bank(g, p) {
-  if (!p.bag.length || distance(p, bin(p.i)) > 2.2 || p.guard) return;
+  if (
+    !p.bag.length ||
+    distance(p, bin(p.i)) > 2.2 ||
+    p.guard ||
+    p.chased > 0 ||
+    p.ko ||
+    p.cage
+  )
+    return;
   let sum = 0;
   const helper = g.players.find((q) => q.help === p.i && distance(q, p) < 3.8);
   for (let k of [...p.bag]) {
     let o = g.items[k],
       id = o.id;
     if (g.c.mode === 4 && id === 20) continue;
-    let v = value(g, id);
+    let v = price(g, o);
     if (helper && loot[id][2] >= 3) {
       let half = Math.floor(v / 2);
       v -= half;
+      if (!p.hot && !helper.hot && g.c.mode !== 4)
+        half += Math.round(half * 0.25);
       helper.score += half;
       helper.assists++;
       shout(g, helper, "Team lift +" + money(half), "bank");
@@ -387,26 +702,41 @@ function bank(g, p) {
     if (!p.album.includes(id)) p.album.push(id);
     p.count++;
     o.owner = -2;
-    o.rest = g.c.mode === 6 ? 15 : 36;
+    o.rest =
+      g.c.mode === 6
+        ? 22
+        : g.c.mode === 3 || (g.c.mission >= 0 && o.id < 60)
+          ? 38
+          : Infinity;
     p.bag.splice(p.bag.indexOf(k), 1);
   }
   if (!sum) return;
-  p.score += sum;
+  let bonus = !p.hot && g.c.mode !== 4 ? Math.round(sum * 0.25) : 0;
+  if (bonus) p.clean++;
+  p.hot = false;
+  p.score += sum + bonus;
   p.bankFlash = 1.2;
-  shout(g, p, "Banked " + money(sum) + "!", "bank");
+  shout(
+    g,
+    p,
+    "Banked " + money(sum + bonus) + (bonus ? " · Quiet haul +25%" : ""),
+    "bank",
+  );
 }
 function operate(g, p) {
+  cancelLift(p);
   const v = nearUse(g, p);
   if (!v) {
     shout(g, p, "Move closer to use");
     return;
   }
+  if (v.opponent) {
+    hoist(g, p, v.opponent);
+    return;
+  }
   if (v.pal) {
     if (v.pal.cage) {
-      v.pal.cage = 0;
-      v.pal.safe = 4;
-      p.assists++;
-      shout(g, p, "Rescue!", "bank");
+      free(g, v.pal, p);
     } else {
       p.help = p.help >= 0 ? -1 : v.pal.i;
       shout(g, p, p.help < 0 ? "Let go" : "Team lift · stay close");
@@ -416,6 +746,23 @@ function operate(g, p) {
   if (v.ride) {
     if (p.ride >= 0) dismount(g, p);
     else {
+      const goods = cargo(g, v.ride.i),
+        limit = [12, 2, 2, 3][v.ride.type];
+      if (
+        p.bag.some(
+          (i) => g.items[i].id === 82 || g.items[i].vehicle !== undefined,
+        ) ||
+        load(g, p) + goods.reduce((n, o) => n + weightOf(o), 0) > limit ||
+        (v.ride.type !== 0 && bulk(g, p))
+      ) {
+        shout(g, p, "Too heavy for this ride");
+        return;
+      }
+      for (let o of goods) {
+        o.owner = p.i;
+        p.bag.push(o.i);
+      }
+      g.items[v.ride.item].owner = -100;
       v.ride.owner = p.i;
       p.ride = v.ride.i;
       shout(g, p, v.label + (v.ride.type === 0 ? " · 12 slots" : ""), "grab");
@@ -459,12 +806,11 @@ function operate(g, p) {
         }
       break;
     case 11:
-      noise(g, p, 24, q);
+      noise(g, p, 42, v.at, "alarm");
       for (let a of g.actors) if (distance(a, p) < 10) a.stun = 3;
       break;
     default:
-      noise(g, p, 19, q);
-      for (let a of g.actors) if (distance(a, q) < 13) a.mad = 0;
+      noise(g, p, 46, v.at, "alarm");
   }
   shout(
     g,
@@ -489,6 +835,7 @@ export function stepPlayer(g, p, input, dt, predict = false) {
   }
   for (let k of [
     "safe",
+    "brace",
     "stun",
     "dive",
     "cool",
@@ -500,13 +847,15 @@ export function stepPlayer(g, p, input, dt, predict = false) {
     "trapCD",
     "slow",
     "bankFlash",
-    "cage",
   ])
     p[k] = Math.max(0, p[k] - dt);
   p.noise = Math.max(0, p.noise - 6 * dt);
-  if (p.cage) {
-    if (!predict && buttons & use) grab(g, p);
-    p.safe = 4;
+  if (p.cage || p.depart) {
+    captive(g, p, dt, buttons & use, buttons & call, predict);
+    return;
+  }
+  if (p.ko) {
+    tumble(g, p, dt, !!(buttons & use), predict);
     return;
   }
   if (p.stun > 0) {
@@ -520,9 +869,27 @@ export function stepPlayer(g, p, input, dt, predict = false) {
       return;
     }
   }
-  if (!predict) {
+  p.sneak = !!input.sneak && p.ride < 0 && p.holding < 0;
+  if (!predict && p.holding >= 0) {
+    if (m > 0.1) p.angle = Math.atan2(dx, dz);
+    if (buttons & (use | interact | toss | setDown))
+      release(g, p, !!(buttons & toss));
+  } else if (!predict) {
+    if (buttons & cycle && !p.guard && p.lift < 0) {
+      const list = choices(g, p);
+      p.pick = list.length
+        ? list[(list.findIndex((o) => o.i === p.pick) + 1 || 1) % list.length].i
+        : -1;
+    }
+    if (buttons & setDown) {
+      cancelLift(p);
+      drop(g, p);
+    }
     if (buttons & use) grab(g, p);
-    if (buttons & toss) drop(g, p, 11);
+    if (buttons & toss) {
+      cancelLift(p);
+      drop(g, p, 11);
+    }
     if (buttons & interact) operate(g, p);
     if (buttons & call && p.howl === 0) {
       p.howl = 4;
@@ -534,7 +901,8 @@ export function stepPlayer(g, p, input, dt, predict = false) {
         "call",
       );
     }
-    if (buttons & playDead) p.pose = 5;
+    if (buttons & playDead && p.ride < 0 && !bulk(g, p) && p.chased <= 0)
+      p.pose = 5;
     if (buttons & trap && p.guard && p.trapCD <= 0) {
       g.traps.push({ x: p.x, z: p.z, ttl: 28 });
       p.trapCD = 9;
@@ -545,14 +913,30 @@ export function stepPlayer(g, p, input, dt, predict = false) {
     p.scan = 5;
     p.scent = 9;
   }
-  p.sneak = !!input.sneak;
+  const large = bulk(g, p) || p.holding >= 0;
+  if (!predict && p.lift >= 0) advanceLift(g, p, dt);
+  if (!predict && p.pick >= 0 && p.lift < 0 && m > 0.1) p.pick = -1;
   let y = floor(g.w, p);
-  if (buttons & jump && p.y <= y + 0.01 && p.vy <= 0) {
+  if (
+    buttons & jump &&
+    !large &&
+    p.ride < 0 &&
+    p.lift < 0 &&
+    p.y <= y + 0.01 &&
+    p.vy <= 0
+  ) {
     p.vy = g.event === 10 ? 10.6 : 7.8;
     if (!predict) noise(g, p, 4);
   }
   if (m > 0.1 && !p.dive) p.angle = Math.atan2(dx, dz);
-  if (buttons & dash && p.cool === 0 && p.energy >= 15) {
+  if (
+    buttons & dash &&
+    !large &&
+    p.ride < 0 &&
+    p.lift < 0 &&
+    p.cool === 0 &&
+    p.energy >= 15
+  ) {
     p.dive = 0.25;
     p.cool = 1.35;
     p.energy -= 15;
@@ -560,7 +944,8 @@ export function stepPlayer(g, p, input, dt, predict = false) {
     p.vz = Math.cos(p.angle) * 13;
     if (!predict) noise(g, p, 9);
   }
-  let sprint = run && m > 0.1 && p.energy > 1 && !p.sneak;
+  let sprint =
+    !large && p.ride < 0 && run && m > 0.1 && p.energy > 1 && !p.sneak;
   p.energy = clamp(
     p.energy + dt * (sprint && g.event !== 5 ? -14 : 10),
     0,
@@ -570,13 +955,19 @@ export function stepPlayer(g, p, input, dt, predict = false) {
   let helped = g.players.some((q) => q.help === p.i && distance(q, p) < 3.8);
   let rate =
     p.ride >= 0
-      ? [7, 8, 9.5, 10][p.ride % 4]
+      ? [5.45, 6.2, 8.65, 8.1][p.ride % 4] *
+        Math.max(0.53, 1 - 0.047 * weight) *
+        (household(g, p) ? 0.64 : 1)
       : (p.guard ? 5.5 : 5.1) *
         (p.sneak ? 0.49 : sprint ? 1.5 : 1) *
         (helped
           ? 1
           : Math.max(0.36, 1 - weight * (weight > 2 ? 0.126 : 0.062)));
-  if (!p.human) rate *= [0.57, 0.79, 0.98][g.c.difficulty];
+  if (!p.human) rate *= [0.72, 0.92, 1.04][g.c.difficulty];
+  if (p.holding >= 0) rate *= 0.58;
+  if (p.lift >= 0) rate *= 0.06;
+  if (p.bag.some((i) => g.items[i].id === 82) && !helped) rate *= 0.64;
+  if (p.sneak && large && !helped && p.lift < 0) rate = Math.max(rate, 1.32);
   if (g.event === 10) rate *= 1.15;
   if (p.slow > 0) rate *= 0.54;
   if (p.help >= 0) {
@@ -596,55 +987,64 @@ export function stepPlayer(g, p, input, dt, predict = false) {
     p.vz += (dz * rate - p.vz) * drag;
   }
   p.walking = Math.hypot(p.vx, p.vz) > 0.45;
-  if (!predict && p.walking && (sprint || p.ride >= 0) && p.noise < 3)
-    noise(g, p, p.ride === 3 ? 10 : 5);
-  slide(g.w, p, p.vx * dt, p.vz * dt);
+  const beforeX = p.x,
+    beforeZ = p.z;
+  slide(g.w, p, p.vx * dt, p.vz * dt, 0.4);
+  if (
+    !predict &&
+    p.ride >= 0 &&
+    Math.hypot(p.vx, p.vz) > 4.2 &&
+    Math.hypot(p.x - beforeX, p.z - beforeZ) < dt * 1.2
+  ) {
+    noise(g, p, 27, p, "crash");
+    if (p.ride % 4 === 2) {
+      dismount(g, p, true);
+      p.stun = 0.87;
+      drop(g, p, 3);
+      shout(g, p, "Wipeout!", "hit");
+    }
+    p.vx = p.vz = 0;
+  }
   p.vy -= 18 * dt;
   y = floor(g.w, p);
   p.y += p.vy * dt;
   if (p.y <= y) {
+    if (!predict && !p.guard && p.vy < -5.7)
+      noise(g, p, p.sneak ? 5 : 14, p, "thump");
     p.vy = 0;
     p.y = y;
   }
   if (predict) return;
-  if (p.ride >= 0 && p.walking) {
-    const cart = g.cars[p.ride];
-    if (cart.type === 0 || cart.type === 1) {
-      const o = nearItem(g, p);
-      if (
-        o &&
-        distance(o, p) < 1.23 &&
-        load(g, p) + loot[o.id][2] <= capacity(p)
-      )
-        grab(g, p, o);
-    }
-    if (cart.type === 3)
-      for (let a of g.actors)
-        if (distance(a, p) < 1.4 && a.stun === 0) {
-          a.stun = 2;
-          noise(g, p, 11);
-        }
+  const h = household(g, p),
+    board = creakUnder(h, p);
+  if (board && !p.board && !p.sneak && p.y < 0.2) {
+    noise(g, p, 18, p, "creak");
+    if (!p.hot) shout(g, p, "Creak! Sneak over worn boards.", "stir");
   }
-  if (p.ride >= 0)
-    Object.assign(g.cars[p.ride], { x: p.x, z: p.z, y: p.y, angle: p.angle });
+  p.board = !!board;
+  footsteps(g, p, dt, weight, helped);
+  if (p.ride >= 0) {
+    const v = g.cars[p.ride];
+    Object.assign(v, { x: p.x, z: p.z, y: p.y, angle: p.angle });
+  }
+  if (!h && !p.bag.length && !p.chased && distance(p, bin(p.i)) < 2.48)
+    p.hot = false;
+
   for (let h of g.w.houses) if (inside(p, h)) p.visited |= 1 << h.i;
   if (p.dive)
     for (let v of g.cars)
-      if (v.owner === -1 && distance(v, p) < 1.4) {
-        v.vx = p.vx;
-        v.vz = p.vz;
-        v.vy = 3;
+      if (parked(g, v) && distance(v, p) < 1.4) {
+        let o = g.items[v.item];
+        o.vx = p.vx;
+        o.vz = p.vz;
+        o.vy = 3;
+        o.last = p.i;
       }
   if (p.dive || p.ride === 3 || p.ride === 7)
     for (let q of g.players)
       if (q !== p && q.safe <= 0 && !q.guard && distance(q, p) < 1.2) {
         if (p.guard) catchPlayer(g, q, 7);
-        else {
-          q.stun = 0.65;
-          q.safe = 1.8;
-          drop(g, q, 4);
-          shout(g, q, "Tackled!", "hit");
-        }
+        else checkHit(g, p, q, drop, dismount, cancelLift);
       }
   if (!p.guard) {
     for (let t of g.traps)
@@ -653,8 +1053,15 @@ export function stepPlayer(g, p, input, dt, predict = false) {
         t.ttl = 0;
       }
     for (let [i, o] of g.w.props.entries()) {
-      if (distance(p, o) > 3) continue;
-      if (o.type === 1 && distance(p, o) < 1.1 && p.y === 0) {
+      const at = propLocation(g, o);
+      if (!at || distance(p, at) > 3) continue;
+      if (
+        o.type === 1 &&
+        distance(p, at) < 1.1 &&
+        !large &&
+        p.ride < 0 &&
+        p.y === 0
+      ) {
         p.vy = 12.7;
         p.y = 0.12;
       }
@@ -677,7 +1084,6 @@ export function stepPlayer(g, p, input, dt, predict = false) {
       )
         noise(g, p, 12);
     }
-    bank(g, p);
   }
 }
 function steer(g, p, t) {
@@ -691,11 +1097,32 @@ function rival(g, p, dt) {
   let brain = g.brains[p.i],
     b = 0;
   brain.wait -= dt;
-  if (p.cage) return { b: g.rand() < 0.12 ? use : 0 };
+  if (p.depart) return {};
+  if (p.cage)
+    return { b: locked(p) && linedUp(p) && g.rand() < 0.084 ? use : 0 };
+  if (p.ko) return { b: g.rand() < 0.09 ? use : 0 };
+  if (p.lift >= 0) return { sneak: p.delicate };
   if (g.time < brain.pauseUntil) return {};
+  const home = household(g, p);
+  const quiet =
+    p.chased <= 0 &&
+    p.type !== 5 &&
+    (!!home ||
+      g.w.houses.some(
+        (h) => Math.abs(h.x - p.x) < 10.6 && Math.abs(h.z - p.z) < 9,
+      ));
+  if (p.chased > 0 && !p.bag.length && home) {
+    const exit = { x: home.x, z: home.z + home.face * 9 };
+    return { ...steer(g, p, exit), run: true };
+  }
   if (p.guard) return {};
   if (g.time < (g.c.mode === 3 ? 5 : 1.6) + p.i * 0.52) return {};
-  if (g.c.mode === 2 || g.c.mode === 1) {
+  if (
+    g.c.mode === 2 ||
+    g.c.mode === 1 ||
+    g.c.mode === 5 ||
+    g.players.some((q) => q.human && q.cage && q.howl)
+  ) {
     const partner = nearest(
       g.players,
       p,
@@ -703,15 +1130,14 @@ function rival(g, p, dt) {
         q.human &&
         !q.guard &&
         (g.c.mode !== 1 || p.i % 2 === q.i % 2) &&
-        (q.cage || (load(g, q) >= 3 && q.howl > 0)),
-      18,
+        ((locked(q) && (q.howl || [1, 2, 5].includes(g.c.mode))) ||
+          (load(g, q) >= 3 && q.howl > 0)),
+      35,
     );
-    if (partner && !load(g, p)) {
-      if (distance(p, partner) < 2.4) {
+    if (partner && (!load(g, p) || (partner.cage && partner.howl))) {
+      if (distance(p, partner) < 2.4 && canSee(g, p, partner)) {
         if (partner.cage) {
-          partner.cage = 0;
-          partner.safe = 4;
-          p.assists++;
+          free(g, partner, p);
         } else p.help = partner.i;
         return {};
       }
@@ -753,7 +1179,19 @@ function rival(g, p, dt) {
       target = null;
       let best = -Infinity;
       for (let o of g.items) {
-        if (o.owner !== -1 || n + loot[o.id][2] > 5) continue;
+        if (
+          o.owner !== -1 ||
+          n + weightOf(o) > 5 ||
+          o.vehicle !== undefined ||
+          o.yard ||
+          o.id === 82 ||
+          o.id === 60 ||
+          o.prop !== undefined ||
+          o.rug ||
+          o.id === 83
+        )
+          continue;
+        if (o.block !== undefined && p.type !== 6) continue;
         let d = distance(p, o);
         let score =
           (p.type === 3 ? value(g, o.id) * 0.045 : value(g, o.id) * 0.014) -
@@ -770,7 +1208,15 @@ function rival(g, p, dt) {
         if ((g.c.mode === 2 || g.c.mission === 7) && o.id === 19) continue;
         if (g.c.mission === 5 && o.id === 46) continue;
         if (royal && o.id === 20) score += 120;
-        if (o.i === brain.skip && brain.skipUntil > g.time) score -= 100;
+        if (brain.skipUntil > g.time) {
+          if (o.i === brain.skip) score -= 100;
+          if (brain.avoid !== undefined && o.house === brain.avoid) score -= 17;
+        }
+        if (o.house !== undefined && p.type !== 5) {
+          const resident = g.actors[o.house * 2];
+          if (!asleep(resident)) score -= resident.mad ? 14 : 6;
+          if (!asleep(g.actors[o.house * 2 + 1])) score -= 7;
+        }
         if (score > best) {
           best = score;
           target = o;
@@ -783,9 +1229,14 @@ function rival(g, p, dt) {
       brain.hurry = true;
       return {};
     }
-    if (distance(target, p) < 1.65 && canSee(g, p, target) && target.y < 2.2) {
+    if (
+      reach(target, p) < (target.width ? 1 : 1.65) &&
+      canSee(g, p, target) &&
+      target.y < 2.2
+    ) {
+      p.sneak = quiet;
       grab(g, p, target);
-      brain.pauseUntil = g.time + [0.83, 0.5, 0.28][g.c.difficulty];
+      brain.pauseUntil = g.time + [1.2, 0.86, 0.42][g.c.difficulty];
       brain.hurry = g.rand() < 0.55;
       brain.target = null;
       return {};
@@ -824,7 +1275,7 @@ function rival(g, p, dt) {
       2.25,
     );
     if (q) {
-      if (q.cage) q.cage = 0;
+      if (q.cage) free(g, q, p);
       else p.help = q.i;
     }
   }
@@ -833,102 +1284,10 @@ function rival(g, p, dt) {
     ...steer(g, p, target),
     b,
     run: p.type !== 7 && p.energy > 28 && g.c.difficulty > 0,
-    sneak: p.type === 7 && p.noise > 2,
+    sneak: quiet || (p.type === 7 && p.noise > 2),
   };
 }
-function inhabitant(g, a, dt) {
-  let h = g.w.houses[a.home],
-    dog = a.kind === 4,
-    cat = a.kind === 5,
-    patrol = a.kind === 6,
-    heat = g.heat[a.home] || 0;
-  a.stun = Math.max(0, a.stun - dt);
-  a.friend = Math.max(0, a.friend - dt);
-  a.invest = Math.max(0, a.invest - dt);
-  if (a.stun || (patrol && g.event !== 7 && Math.max(...g.heat) < 82)) {
-    a.walking = false;
-    a.target = -1;
-    a.mad = 0;
-    return;
-  }
-  if (a.friend <= 0 && !(a.invest > 1.3 && !a.mad)) {
-    let detect = (dog ? 4.1 : patrol ? 5 : 3.8) + heat * 0.016;
-    if (g.event === 0 && !dog) detect *= 0.48;
-    if (g.event === 3 && dog) detect *= 2;
-    let victim = nearest(
-      g.players,
-      a,
-      (p) => {
-        if (
-          p.guard ||
-          p.safe > 0 ||
-          (!p.bag.length && distance(p, bin(p.i)) < 2.48) ||
-          p.hidden ||
-          p.cage ||
-          (p.pose && !dog) ||
-          p.stun > 0
-        )
-          return false;
-        let d = distance(a, p),
-          front =
-            (p.x - a.x) * Math.sin(a.angle) + (p.z - a.z) * Math.cos(a.angle);
-        let limit =
-          detect *
-          (p.sneak ? 0.51 : 1) *
-          (front < -0.2 && !dog ? 0.52 : 1) *
-          (p.bag.length ? 1 : 0.85);
-        return (d < limit || (p.noise > d && d < 7)) && canSee(g, a, p);
-      },
-      13,
-    );
-    if (victim) {
-      a.target = victim.i;
-      a.mad = dog ? 3.4 : 2.6;
-      a.tx = victim.x;
-      a.tz = victim.z;
-    }
-  }
-  a.mad = Math.max(0, a.mad - dt);
-  if (!a.mad || a.friend) a.target = -1;
-  let target = g.players[a.target];
-  if (
-    target &&
-    distance(a, target) < 1.05 &&
-    target.y < 1.8 &&
-    canSee(g, a, target) &&
-    target.safe <= 0
-  ) {
-    if (cat) {
-      drop(g, target, 3);
-      noise(g, target, 12);
-      shout(g, target, "Ambushed by the cat!", "hit");
-    } else if (a.kind === 2 && g.rand() < 0.45) {
-      target.safe = 5;
-      target.energy = 100;
-      shout(g, target, "A kid gave you snacks!", "grab");
-    } else catchPlayer(g, target, a.kind);
-    a.mad = 0;
-    a.target = -1;
-    a.stun = 2;
-  }
-  if (g.event === 11 && !patrol && !dog && !cat && !target) {
-    a.tx = h.x;
-    a.tz = 0;
-  } else if (!a.mad && !a.invest && !a.friend && (!a.next || a.next < g.time)) {
-    a.next = g.time + 3 + g.rand() * 5;
-    a.tx = patrol ? (a.x > 0 ? -24 : 24) : h.x + (g.rand() - 0.5) * 16;
-    a.tz = patrol ? 0 : h.z + (g.rand() - 0.5) * (dog ? 18 : 10);
-  }
-  let goal = { x: a.tx, z: a.tz };
-  a.walking = distance(a, goal) > 0.38;
-  if (!a.walking) return;
-  let { x, z } = steer(g, a, goal),
-    speed =
-      (a.mad ? (dog ? 4.65 : a.kind === 3 ? 4.2 : 3.15) : dog ? 2.2 : 1.28) *
-      [0.78, 1, 1.15][g.c.difficulty];
-  a.angle = Math.atan2(x, z);
-  slide(g.w, a, x * dt * speed, z * dt * speed);
-}
+
 export function missionProgress(g, p) {
   let mission = missions[g.c.mission];
   if (!mission) return [0, 1];
@@ -985,7 +1344,11 @@ export function tick(g, inputs = [], dt = DT) {
         let o = g.items.find(
           (o, k) =>
             k > 7 + i * 15 &&
-            o.owner < 0 &&
+            o.owner === -1 &&
+            o.id < 60 &&
+            o.block === undefined &&
+            o.support === undefined &&
+            o.prop === undefined &&
             ![20, 19, 3, 6, 11, 14, 46].includes(o.id),
         );
         if (o)
@@ -995,44 +1358,76 @@ export function tick(g, inputs = [], dt = DT) {
             y: 8,
             owner: -1,
             rest: 0,
+            damaged: false,
+            supported: o.support !== undefined,
             id: 59,
           });
       }
   }
   if (g.time > g.until) g.event = -1;
   g.timers = g.timers.map((t) => Math.max(0, t - dt));
-  g.heat = g.heat.map((h) => Math.max(0, h - dt * 2.2));
+  g.heat = g.heat.map((h) => Math.max(0, h - dt * 3.55));
   g.traps = g.traps.filter((t) => (t.ttl -= dt) > 0);
-  for (let p of g.players)
+  g.sounds = g.sounds.filter((s) => g.time - s.t < 0.82);
+  for (let p of g.players) {
+    p.exposure = 0;
+    p.chased = Math.max(0, p.chased - dt);
     stepPlayer(g, p, p.human ? inputs[p.i] || {} : rival(g, p, dt), dt);
-  for (let [k, v] of g.w.props.entries()) {
-    if (v.type === 3 || v.type === 9) {
-      if (
-        g.timers[k] > 0 &&
-        Math.floor(g.time * 2) !== Math.floor((g.time - dt) * 2)
-      ) {
-        for (let a of g.actors)
-          if (distance(a, v) < 12 && a.friend <= 0) {
-            a.tx = v.x;
-            a.tz = v.z;
-            a.invest = 2;
-            a.mad = 0;
-            a.target = -1;
-          }
-      }
-    }
   }
-  for (let a of g.actors) inhabitant(g, a, dt);
+  syncRiders(g);
+  for (let [k, v] of g.w.props.entries()) {
+    if (
+      ![3, 9].includes(v.type) ||
+      !g.timers[k] ||
+      Math.floor(g.time) === Math.floor(g.time - dt)
+    )
+      continue;
+    const at = propLocation(g, v);
+    if (at) noise(g, null, 19, at, "radio");
+  }
+  for (let a of g.actors) {
+    if (a.phase === "escort") escort(g, a, dt);
+    else inhabitant(g, a, dt, catchPlayer, drop);
+  }
+  for (const h of g.w.houses) returnGlass(g, h);
+  for (let p of g.players) bank(g, p);
+
   for (let o of g.items) {
     if (o.owner === -2 && (o.rest -= dt) <= 0) {
-      Object.assign(o, g.w.spawns[o.i], { owner: -1, y: 0.4, last: -1 });
+      Object.assign(o, g.w.spawns[o.i], {
+        owner: -1,
+        last: -1,
+        damaged: false,
+        spin: 0,
+      });
+      o.supported = o.support !== undefined && g.items[o.support].owner === -1;
+      if (!o.supported && o.support !== undefined) o.y = 0;
       continue;
     }
     if (o.owner !== -1) continue;
     ballistic(g, o, dt);
+    if (o.vehicle !== undefined)
+      Object.assign(g.cars[o.vehicle], { x: o.x, z: o.z, y: o.y });
+    if (
+      o.last >= 0 &&
+      o.vehicle === undefined &&
+      o.y < 1.7 &&
+      Math.hypot(o.vx, o.vz) > 1.5
+    ) {
+      const v = nearest(g.cars, o, (v) => v.type === 0 && parked(g, v), 1.28);
+      if (
+        v &&
+        cargo(g, v.i).reduce((n, q) => n + weightOf(q), 0) + weightOf(o) <= 12
+      ) {
+        o.owner = -3 - v.i;
+        o.vx = o.vy = o.vz = 0;
+        shout(g, g.players[o.last], "Landed in the cart!", "grab");
+        continue;
+      }
+    }
     if (o.last >= 0 && Math.hypot(o.vx, o.vz) > 4 && o.y < 2.1) {
       for (let a of g.actors)
-        if (distance(a, o) < 1 && !a.stun) {
+        if (distance(a, o) < 1 && !a.stun && a.phase !== "escort") {
           if (
             (o.id === 6 && a.kind === 4) ||
             (o.id === 5 && a.kind === 5) ||
@@ -1045,7 +1440,15 @@ export function tick(g, inputs = [], dt = DT) {
           o.vx = o.vz = 0;
         }
       for (let p of g.players)
-        if (p.i !== o.last && !p.safe && !p.guard && distance(p, o) < 0.95) {
+        if (
+          p.i !== o.last &&
+          !p.safe &&
+          !p.guard &&
+          !p.cage &&
+          !p.depart &&
+          !p.ko &&
+          distance(p, o) < 0.95
+        ) {
           p.stun = 0.75;
           p.safe = 2;
           drop(g, p, 3);
@@ -1053,7 +1456,7 @@ export function tick(g, inputs = [], dt = DT) {
         }
     }
   }
-  for (let v of g.cars) ballistic(g, v, dt);
+  syncFurniture(g);
   let m = g.c.mode,
     ps = g.players,
     total = ps.slice(1).reduce((s, p) => s + p.score, 0);
@@ -1067,6 +1470,8 @@ export function tick(g, inputs = [], dt = DT) {
 }
 export function awards(g) {
   const categories = [
+    ["Quiet paws", "clean"],
+    ["Brawler", "knockouts"],
     ["Heavy lifter", "heavy"],
     ["Sticky paws", "steals"],
     ["Snack attack", "food"],

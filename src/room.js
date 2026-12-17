@@ -6,7 +6,7 @@ const token = (n) =>
     crypto.getRandomValues(new Uint8Array(n)),
     (k) => alphabet[k % alphabet.length],
   ).join("");
-const key = (code) => "rrk2-" + code;
+const key = (code) => "rrk3-" + code;
 const dev =
   /^(127\.0\.0\.1|localhost)$/.test(location.hostname) &&
   new URLSearchParams(location.search).has("local");

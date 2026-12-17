@@ -8,6 +8,8 @@ import {
   call,
   playDead,
   trap,
+  cycle,
+  setDown,
 } from "./game.js";
 let keys = new Set(),
   stick = { x: 0, z: 0 },
@@ -24,6 +26,8 @@ const mapping = {
   KeyX: call,
   KeyZ: playDead,
   KeyT: trap,
+  KeyB: cycle,
+  KeyG: setDown,
 };
 const padMapping = [
   jump,
@@ -38,6 +42,8 @@ const padMapping = [
   0,
   playDead,
   trap,
+  cycle,
+  setDown,
 ];
 export function reset() {
   stickId = null;
@@ -81,6 +87,11 @@ export function controls(active, pause, view) {
   window.addEventListener("pointerdown", (e) => {
     if (e.pointerType === "touch") document.body.classList.add("touch");
     if (!active()) return;
+    if (e.target.closest("[data-sneak]")) {
+      const el = e.target.closest("[data-sneak]");
+      el.classList.toggle("active");
+      return;
+    }
     if (e.target.closest("#stick")) {
       stickId = e.pointerId;
       move(e);
@@ -139,6 +150,7 @@ export function read(view, dt) {
     ),
     sneak: !!(
       sneak ||
+      document.querySelector("[data-sneak].active") ||
       has("ControlLeft", "ControlRight", "KeyV") ||
       (stickId !== null && Math.hypot(stick.x, stick.z) < 0.45)
     ),

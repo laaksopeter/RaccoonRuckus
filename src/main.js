@@ -5,7 +5,7 @@ import { newGame, defaults, tick, DT, finish, stepPlayer } from "./game.js";
 import { snapshot, applyFrame, identity } from "./wire.js";
 import { missions, clamp } from "./catalog.js";
 import { controls, reset, read } from "./input.js";
-import { play, soundSettings, unlock } from "./sound.js";
+import { listen, play, soundSettings, unlock } from "./sound.js";
 import {
   ui,
   $,
@@ -639,7 +639,7 @@ function loop(now) {
               ? "Guard the houses!"
               : g.c.mode === 3
                 ? "Collect your three items!"
-                : "Get ready") +
+                : "Sneak past the sleepers") +
           " · " +
           Math.ceil(count);
       count = Math.max(0, count - dt);
@@ -669,6 +669,7 @@ function loop(now) {
       }
       if (g.over) end();
       if (mode === "play") {
+        listen(g, me, view.yaw);
         for (let msg of g.feed)
           if (msg.n > seq) {
             seq = msg.n;

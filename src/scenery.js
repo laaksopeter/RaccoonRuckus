@@ -9,6 +9,7 @@ import {
   bake,
   binModel,
   itemModel,
+  vehicle,
   raccoon,
 } from "./models.js";
 import { rng, maps, bin, colors } from "./catalog.js";
@@ -333,37 +334,240 @@ function furniture(g, b, c) {
           0.395,
           0.28,
         ).rotation.x = Math.PI / 2;
-  } else if (k === "table") {
-    box(t, "885449", 0, h * 0.44, 0, w * 0.48, h * 0.91, d * 0.6);
-    box(t, "dca669", 0, h - 0.1, 0, w, 0.2, d);
-    ball(t, "ed8457", 0, h + 0.2, 0, 0.29, 0.23, 0.29, 7);
-  } else if (k === "bed" || k === "sofa") {
-    box(t, "743e4d", 0, 0.35, 0, w, 0.68, d, 0.11);
-    box(t, k === "bed" ? "eee5cb" : c, 0, 0.761, 0, w, 0.36, d, 0.13);
-    if (k === "bed") {
-      box(t, c, w * 0.178, 0.96, 0, w * 0.685, 0.21, d, 0.09);
-      box(t, "fffcf1", -w * 0.316, 1.07, 0, w * 0.26, 0.286, d * 0.8, 0.23);
-    } else box(t, c, 0, 1.08, -d * 0.41, w, 0.93, 0.374, 0.127);
-  } else if (k === "hay") {
-    box(t, "e7ae4c", 0, 0.51, 0, w, 0.99, d, 0.12);
-    for (let s of [-1, 1])
-      box(t, "a46638", s * w * 0.3, 0.52, 0, 0.14, 1.04, d + 0.03);
-  } else {
-    box(t, "669296", 0, 0.48, 0, w, 0.96, d);
-    box(t, "f3daba", 0, 0.999, 0, w + 0.07, 0.136, d + 0.094);
-    for (let i = 0; i < 6; i++)
-      box(
-        t,
-        [c, "fc9373", "4ca0b4"][i % 3],
-        w * (i - 2.5) * 0.131,
-        1.23,
-        0,
-        0.23,
-        0.32 + i * 0.02,
-        0.48,
-      );
   }
 }
+// Each piece owns a mesh and a stable item ID. Nothing stays painted on the floor after theft.
+export function objectModel(o, g) {
+  if (o.vehicle !== undefined) return vehicle(o.vehicle % 4);
+  const t = group(),
+    c = o.house % 2 ? "56a4ad" : "df805f",
+    w = o.width,
+    d = o.depth,
+    h = o.height;
+  if (o.block !== undefined) {
+    if (o.kind === "car" || o.kind === "hay")
+      furniture(t, { ...o, x: 0, z: 0 }, c);
+    if (o.kind === "table") {
+      for (const u of [-1, 1])
+        for (const v of [-1, 1])
+          box(
+            t,
+            "75423b",
+            u * (w * 0.5 - 0.18),
+            h * 0.42,
+            v * (d * 0.5 - 0.15),
+            0.14,
+            h * 0.85,
+            0.14,
+          );
+      box(t, "a36948", 0, h - 0.131, 0, w, 0.16, d, 0.06);
+      for (let k = -1; k <= 1; k++)
+        box(t, "ddaa75", 0, h - 0.045, k * d * 0.332, w, 0.09, d * 0.323, 0.04);
+    }
+    if (o.kind === "bed") {
+      box(t, "885144", 0, 0.39, 0, w, 0.61, d, 0.08);
+      box(t, "fff1ce", 0, 0.84, 0, w, 0.38, d, 0.12);
+      box(t, "925438", -0.49 * w, 1.07, 0, 0.16, 0.99, d + 0.07, 0.09);
+      box(t, c, w * 0.17, 1.036, 0, w * 0.63, 0.19, d, 0.1);
+      for (let k = 0; k < 3; k++)
+        box(t, "fff2ce", 0.07 + k * 0.16, 1.14, 0, 0.059, 0.018, d * 0.95);
+    }
+    if (o.kind === "sofa") {
+      box(t, "7b494c", 0, 0.33, 0, w, 0.55, d, 0.11);
+      box(t, c, 0, 0.95, -0.55, w, 0.95, 0.43, 0.15);
+      for (let k of [-1, 1]) {
+        box(t, c, 0.24 * k * w, 0.727, 0.18, w * 0.47, 0.44, d * 0.68, 0.18);
+        box(t, c, 0.46 * k * w, 0.81, 0, 0.33, 0.68, d, 0.24);
+      }
+    }
+    if (o.kind === "shelf") {
+      box(t, "553745", 0, h * 0.5, -0.34, w, h, 0.41);
+      for (let j = 0; j < 3; j++)
+        box(t, "bf8057", 0, (j * (h - 0.1)) / 2 + 0.043, 0, w, 0.1, d);
+      for (let sign of [-1, 1])
+        box(t, "946248", (sign * (w - 0.1)) / 2, h * 0.5, 0, 0.14, h, d);
+      for (let j = 0; j < 2; j++)
+        for (let i = -5; i < 6; i++)
+          box(
+            t,
+            ["518083", "e68865", "e0b66d"][(i + 5 + j) % 3],
+            i * 0.254,
+            0.306 + j * 0.65,
+            0,
+            0.204,
+            0.34 + Math.abs(i % 3) * 0.055,
+            0.68,
+          );
+    }
+    if (o.kind === "counter") {
+      box(t, "468e88", 0, 0.52, 0, w - 0.06, 1, d - 0.07, 0.04);
+      box(t, "ffdfae", 0, 1.002, 0, w, 0.12, d, 0.06);
+      for (let i = -1; i <= 1; i++)
+        for (let s of [-1, 1]) {
+          box(
+            t,
+            "6ab3ac",
+            i * w * 0.32,
+            0.56,
+            s * d * 0.5,
+            w * 0.304,
+            0.75,
+            0.047,
+            0.06,
+          );
+          ball(t, "ffca6c", i * w * 0.32, 0.77, s * (d * 0.5 + 0.06), 0.061);
+        }
+    }
+    return bake(t);
+  }
+  switch (o.id) {
+    case 64:
+      box(t, c, 0, 0.009, 0, w, 0.018, d, 0.06);
+      box(t, "f3d797", 0, 0.023, 0, w - 0.39, 0.009, d - 0.39);
+      box(t, "774c71", 0, 0.035, 0, w - 0.49, 0.009, d - 0.49);
+      for (let s of [-1, 1])
+        for (let k = -5; k <= 5; k++)
+          box(
+            t,
+            "f3cc88",
+            s * (w * 0.5 + 0.06),
+            0.021,
+            k * 0.295,
+            0.15,
+            0.035,
+            0.092,
+          );
+      for (let r of [1, 0.61, 0.36])
+        box(
+          t,
+          r === 0.61 ? "98607e" : "e3ac78",
+          0,
+          0.05 - 0.012 * r,
+          0,
+          r,
+          0.012,
+          r,
+        ).rotation.y = 0.785;
+      break;
+    case 65:
+      tube(t, "744e4d", 0, 0.79, 0, 0.065, 1.58);
+      tube(t, "bd8657", 0, 0.095, 0, 0.385, 0.16);
+      tube(t, "ffce89", 0, 1.68, 0, 0.512, 0.681, 0.69, 16);
+      ball(t, "ffeca7", 0, 2.008, 0, 0.15);
+      break;
+    case 66:
+      tube(t, "a4533a", 0, 0.36, 0, 0.295, 0.63, 1.28);
+      tube(t, "e6925b", 0, 0.65, 0, 0.428, 0.133);
+      for (let i = 0; i < 5; i++) {
+        let branch = group(t);
+        branch.rotation.y = i * 1.257;
+        ball(
+          branch,
+          i % 2 ? "64b77a" : "348668",
+          0.217,
+          1.05,
+          0,
+          0.18,
+          0.491,
+          0.147,
+          7,
+        ).rotation.z = -0.54;
+      }
+      break;
+    case 67:
+      for (const x of [-0.34, 0.34])
+        for (const z of [-0.34, 0.34])
+          box(t, "98523b", x, 0.41, z, 0.112, 0.82, 0.112);
+      box(t, "e2a65c", 0, 0.778, 0, 0.98, 0.16, 0.92, 0.06);
+      box(t, "a66043", 0, 1.16, -0.399, 0.932, 0.768, 0.124, 0.12);
+      break;
+    case 68:
+      box(t, "fff3dd", 0, 0.09, 0, 0.825, 0.25, 1.32, 0.24);
+      break;
+    case 69:
+      for (let j = 0; j < 3; j++)
+        box(
+          t,
+          ["ca5647", "efc66c", "5cb1b8"][j],
+          0,
+          0.08 + 0.13 * j,
+          0,
+          0.72,
+          0.132,
+          0.58,
+          0.064,
+        ).rotation.y = j * 0.115;
+      break;
+    case 70:
+      tube(t, "8cd9e6", 0, 0.308, 0, 0.208, 0.58, 1.22);
+      ring(t, "eaffff", 0, 0.595, 0, 0.25, 0.069).rotation.x = Math.PI / 2;
+      break;
+    case 71:
+      box(t, "df5357", 0, 0.22, 0, 0.7, 0.41, 0.7, 0.12);
+      tube(t, "8ddbd8", 0, 0.84, 0, 0.277, 0.89, 1.38);
+      tube(t, "314264", 0, 1.31, 0, 0.41, 0.09);
+      break;
+    case 72:
+      box(t, "bb824f", 0, 0.5, 0, 1.32, 1, 1.33);
+      box(t, "ffcc80", 0, 1.05, 0, 1.4, 0.14, 1.41);
+      box(t, "986234", 0, 1.14, 0, 0.29, 0.04, 1.41);
+      break;
+    case 73:
+      tube(t, "154667", 0, 0.16, 0, 1.27, 0.28);
+      tube(t, "415274", 0, 0.31, 0, 1.14, 0.08);
+      ring(t, "72eac8", 0, 0.34, 0, 1.13, 0.071).rotation.x = Math.PI / 2;
+      break;
+    case 74:
+      tube(t, "253f61", 0, 0.17, 0, 0.26, 0.341);
+      tube(t, "47d8ec", 0, 0.261, 0, 0.111, 0.63).rotation.z = 1.57;
+      break;
+    case 75:
+      box(t, "e98956", 0, 0.411, 0, 3.28, 0.178, 0.932).rotation.z = 0.24;
+      tube(t, "344871", 0, 0.26, 0, 0.24, 0.52);
+      break;
+    case 76:
+      tube(t, "5c9874", 0, 0.573, 0, 0.34, 1).rotation.z = 0.38;
+      ball(t, "d0ec55", -0.2, 1.05, 0, 0.27);
+      break;
+    case 77:
+      tube(t, "ec4d57", 0, 0.39, 0, 0.19, 0.78);
+      tube(t, "ffc64d", 0, 0.938, 0, 0.297, 0.38, 0.015);
+      break;
+    case 84:
+      ring(t, "ff9061", 0, 0.18, 0, 0.655, 0.258).rotation.x = Math.PI / 2;
+      break;
+    case 85:
+      tube(t, "f48645", 0, 1.23, 0, 2.19, 2.46, 0.023, 4).rotation.y =
+        Math.PI / 4;
+      box(t, "783941", 0, 0.6, 1.02, 0.92, 1.17, 0.11);
+      break;
+    case 63:
+      box(t, "efbf62", 0, 0.59, 0, 2.61, 1.18, 2, 0.07);
+      break;
+    case 86:
+      tube(t, "172039", 0, 0.28, 0, 0.458, 0.56);
+      tube(t, "28334b", 0, 0.05, 0, 0.628, 0.09);
+      break;
+    case 87:
+      for (let i = 0; i < 3; i++)
+        box(
+          t,
+          [c, "5273b9", "ffd756"][i],
+          0,
+          0.34 + i * 0.632,
+          0,
+          3.14 - i * 0.52,
+          0.63,
+          2.77 - i * 0.48,
+          0.13,
+        );
+      break;
+    default:
+      return itemModel(o.id);
+  }
+  return bake(t);
+}
+
 export function town(scene, g) {
   let base = group(scene),
     rand = rng(g.c.seed),
@@ -479,62 +683,30 @@ export function town(scene, g) {
           0.028,
         );
     }
-    for (let j of [-1, 1]) {
-      box(
-        base,
-        j === 1 ? col : "604b73",
-        x + 5.9 * j,
-        0.095,
-        z,
-        5.11,
-        0.038,
-        4,
-      );
-      box(base, "f5c793", x + 5.9 * j, 0.12, z, 4.8, 0.016, 3.67);
-      box(
-        base,
-        j === 1 ? col : "785478",
-        x + 5.9 * j,
-        0.128,
-        z,
-        4.6,
-        0.012,
-        3.44,
-      );
-    }
-    for (let sign of [-1, 1]) {
-      let plant = group(base, x + sign * 3.46, 0, z - face * 6.24);
-      tube(plant, "a4533a", 0, 0.36, 0, 0.295, 0.63, 1.28);
-      tube(plant, "e6925b", 0, 0.65, 0, 0.428, 0.133);
-      for (let a = 0; a < 5; a++) {
-        let branch = group(plant);
-        branch.rotation.y = a * 1.257;
-        ball(
-          branch,
-          a % 2 ? "64b77a" : "348668",
-          0.217,
-          1.05,
-          0,
-          0.18,
-          0.491,
-          0.147,
-          7,
-        ).rotation.z = -0.54;
+    for (const b of h.boards) {
+      // Worn planks creak along the hallway.
+      box(base, "975640", b.x, 0.095, b.z, 3.96, 0.024, 0.79);
+      for (let j = -1; j <= 1; j++) {
+        box(base, "cc8d58", b.x + j * 1.278, 0.114, b.z, 1.219, 0.026, 0.706);
+        for (let k of [-1, 1])
+          tube(
+            base,
+            "593643",
+            b.x + j * 1.278 + k * 0.456,
+            0.135,
+            b.z,
+            0.042,
+            0.027,
+          );
       }
-      let lamp = group(base, x + sign * 8.95, 0, z + face * 5.94);
-      tube(lamp, "784f4b", 0, 0.785, 0, 0.077, 1.57);
-      tube(lamp, "59394c", 0, 0.125, 0, 0.37, 0.11);
-      tube(lamp, "ffc77f", 0, 1.65, 0, 0.54, 0.65, 0.64);
-      glow(
-        scene,
-        "#ffb038",
-        lamp.position.x,
-        1.65,
-        lamp.position.z,
-        3.41,
-        0.73,
-      );
     }
+    // Built-in sink and faucet. Furniture is drawn separately.
+    const basin = group(base, x - 7.12 * h.side, 0, z - 6.61 * face);
+    box(basin, "448589", 0, 0.59, 0, 2.59, 1.12, 0.6);
+    box(basin, "b3dce1", 0, 1.17, 0, 2.71, 0.13, 0.64);
+    tube(basin, "95a9bf", 0, 1.48, 0, 0.067, 0.62);
+    box(basin, "95a9bf", 0, 1.746, face * 0.21, 0.14, 0.132, 0.47);
+
     box(base, "b69b8b", x, 0.039, z + face * 8.6, 3.7, 0.067, 3.3);
     for (let j = 0; j < 3; j++)
       box(
@@ -577,7 +749,7 @@ export function town(scene, g) {
           box(w, col, b.x, b.height * 0.5, b.z, b.width, b.height, b.depth);
         if (b.kind === "partition")
           box(base, "ffe3b6", b.x, 0.867, b.z, b.width, 0.42, b.depth);
-      } else furniture(base, b, col);
+      }
     }
     roof(
       r,
@@ -604,8 +776,7 @@ export function town(scene, g) {
         case "beach": {
           tube(t, "e6ebce", 0, 0.112, 0, 2.24, 0.221, 1, 18);
           tube(t, "288bad", 0, 0.24, 0, 2.044, 0.1, 1, 18);
-          ring(t, "ff9861", 0.37, 0.42, 0.52, 0.655, 0.258).rotation.x =
-            Math.PI / 2;
+
           for (let j = 0; j < 5; j++)
             box(
               t,
@@ -620,54 +791,19 @@ export function town(scene, g) {
           if (theme === "villa") tube(t, "e9efef", 0, 1.13, 0, 0.35, 2, 0.69);
           break;
         }
-        case "farm":
-        case "camp": {
-          if (theme === "camp") {
-            let tent = tube(t, "f48645", 0, 1.23, 0, 2.19, 2.46, 0.023, 4);
-            tent.rotation.y = Math.PI / 4;
-            box(t, "783941", 0, 0.6, 1.02, 0.92, 1.17, 0.11);
-          } else
-            for (let k = 0; k < 3; k++)
-              box(
-                t,
-                "efbf62",
-                0,
-                k + 0.56,
-                0,
-                3 - k * 0.44,
-                1,
-                2.5 - k * 0.33,
-                0.081,
-              );
-          break;
-        }
+
         case "snow": {
           for (let j = 0; j < 3; j++)
             ball(t, "ffffff", 0, 0.86 + j * 1.14, 0, 1.05 - j * 0.23);
           for (let d of [-1, 1]) ball(t, "303550", d * 0.21, 3.27, 0.54, 0.067);
           tube(t, "f16c40", 0, 3.07, 0.694, 0.142, 0.551, 0.017).rotation.x =
             Math.PI / 2;
-          tube(t, "20243c", 0, 3.93, 0, 0.458, 0.63);
           break;
         }
-        case "mall":
-          for (let k = 0; k < 3; k++)
-            box(
-              t,
-              [c1, c2, "ffd756"][k],
-              0,
-              0.34 + k * 0.632,
-              0,
-              3.14 - k * 0.52,
-              0.63,
-              2.77 - k * 0.48,
-              0.13,
-            );
-          break;
       }
     }
   for (let o of g.w.blocks)
-    if (o.house < 0 && o.kind !== "dumpster") furniture(base, o, c1);
+    if (o.house < 0 && o.kind === "fence") furniture(base, o, c1);
   for (let i = 0; i < 4; i++) {
     let b = bin(i),
       q = binModel(base, colors[i]);
@@ -676,44 +812,16 @@ export function town(scene, g) {
     ring(base, colors[i], b.x, 0.08, b.z, 2, 0.038).rotation.x = -Math.PI / 2;
   }
   for (let o of g.w.props) {
+    if (o.item !== null) continue;
     let t = group(base, o.x, 0.085, o.z);
-    switch (o.type) {
-      case 1:
-      case 7:
-        tube(t, "154667", 0, 0.131, 0, 1.27, 0.18);
-        tube(t, o.type === 1 ? "405075" : "74d5fa", 0, 0.22, 0, 1.108, 0.04);
-        ring(t, "72eac8", 0, 0.271, 0, 1.137, 0.063).rotation.x = Math.PI / 2;
-        break;
-      case 4:
-        box(t, "b87e4a", 0, 0.51, 0, 1.32, 0.997, 1.33);
-        box(t, "ffcc80", 0, 1.053, 0, 1.4, 0.14, 1.415);
-        box(t, "96592a", 0, 1.141, 0, 0.29, 0.04, 1.411);
-        break;
-      case 5:
-      case 6:
-        tube(t, "272642", 0, 0.64, 0, 0.089, 1.28);
-        box(t, "f6eee1", 0, 1.26, 0, 0.58, 0.38, 0.63);
-        ball(t, "b94d4d", 0, 1.25, 0.34, 0.118);
-        break;
-      case 8:
-        box(t, "e98956", 0, 0.396, 0, 3.28, 0.178, 0.932).rotation.z = 0.24;
-        break;
-      case 9:
-        box(t, "885848", 0, 0.49, 0, 1, 0.8, 0.445, 0.107);
-        for (let i of [-1, 1])
-          ball(t, "201d35", i * 0.25, 0.49, 0.215, 0.198, 0.198, 0.061);
-        break;
-      default:
-        tube(t, "3c445b", 0, 0.35, 0, 0.164, 0.79);
-        ball(
-          t,
-          ["ffa449", "ef5562", "4fbbff", "ef5562"][o.type % 4],
-          0,
-          0.79,
-          0,
-          0.245,
-        );
+    if (o.type === 7) {
+      tube(t, "5898b5", 0, 0.055, 0, 1.27, 0.1);
+      tube(t, "8fe3f7", 0, 0.123, 0, 1.13, 0.052);
+      continue;
     }
+    tube(t, "272642", 0, 0.64, 0, 0.089, 1.28);
+    box(t, "f6eee1", 0, 1.26, 0, 0.58, 0.38, 0.63);
+    ball(t, o.type === 0 ? "ffa132" : "b94d4d", 0, 1.25, 0.34, 0.118);
   }
   bake(base);
   const ao = document.createElement("canvas");
@@ -734,8 +842,10 @@ export function town(scene, g) {
     c.restore();
   }
   for (let b of g.w.blocks)
-    shade(b.x, b.z, b.width, b.depth, b.kind === "window" ? 0.16 : 0.36);
-  for (let o of g.w.props) shade(o.x, o.z, 0.51, 0.51, 0.35);
+    if (b.item === undefined)
+      shade(b.x, b.z, b.width, b.depth, b.kind === "window" ? 0.16 : 0.36);
+  for (let o of g.w.props)
+    if (o.item === null) shade(o.x, o.z, 0.51, 0.51, 0.35);
   for (let q of [-1, 1])
     for (let x of [-19, 0, 19]) {
       let light = c.createRadialGradient(x, q * 4.62, 0.03, x, q * 4.62, 4.6);

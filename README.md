@@ -4,7 +4,20 @@
 
 [Play on GitHub Pages](https://laaksopeter.github.io/RaccoonRuckus/)
 
-A 3D browser game for one to four people. Loot the neighborhood, ride a shopping cart, dodge the dog and bring your haul back to your own colored dumpster. Gold sparkles mark items worth at least $150. Your first night is a good time to try Classic Heist or The Big Score on Cozy.
+A 3D stealth game for one to four people. Slip into a sleeping household, decide what you dare to move, and get back to your colored dumpster before someone catches you. Try **Classic Heist** for a free-for-all or **The Big Score** to move a grand piano together.
+
+## Your first heist
+
+- **Listen at the door.** Residents and pets start asleep. Footsteps, wheels, crashes and worn floorboards fill the wake meter. Hold V to sneak or wait for the meter to fall. A rug muffles your steps until someone steals it.
+- **Watch the kitchen.** Residents get up for a glass of water even on a silent night. They turn to look back before going to bed. If the glass is missing, they look around for it. Use the brief opening behind them, hide in a box, or crouch behind furniture. A heavy load can stick up above cover.
+- **Pick the order.** Tap E and stay close while the lift finishes. Tap again to cancel. Use B to cycle between nearby targets. Empty a table before taking it, or things may fall, chip and wake the household. Try moving a lit lamp, a radio, a bed or even the family car. Ring the bell or start a blender to draw attention elsewhere. The building, fixed fixtures, trees and scoring bins stay put.
+- **Plan the exit.** Cart cargo stays inside when parked. Toss small items into it or load it while stopped. Hop off other rides to steal. Heavy loads limit jumping and speed. A second raccoon can help carry and share the payout. Break sight to lose a pursuit before banking. A quiet haul earns 25% extra outside Royale.
+
+## Rivalries and rescues
+
+Dash into an opponent to knock them down and knock an item loose. The impact makes noise. A resident can catch a dazed raccoon, including one you toss into their path. Tap Grab to recover faster. A short recovery window prevents repeated tackles. Teammates are protected in Partners and The Big Score. Homeowner Havoc keeps the host's tagging rules.
+
+When a resident catches you, your bag spills and the animal-control clock starts. The resident carries you to a cage near the porch. Tap Grab as the marker crosses the green zone to open each of three latches. Off-time taps help a little too. Call to mark your position for the other players, who can use Rescue beside the cage. If the truck arrives first, you ride away for five seconds and return at your bin. You keep your banked score.
 
 ## Play together
 
@@ -24,11 +37,13 @@ Rooms use PeerJS signaling and WebRTC data channels. Direct pairing exchanges th
 | --- | --- | --- |
 | Move | WASD or arrows | Left stick |
 | Sprint / sneak | Shift / V | Right / left trigger |
-| Grab, drop, wiggle free or tag | E | X |
-| Ride, interact, help lift or rescue | F | Y |
-| Throw | Q | Left bumper |
+| Lift, cancel, work a latch, recover or tag | E | X |
+| Select the next nearby item | B | D-pad up |
+| Set down an item | G | D-pad down |
+| Ride, interact, lift a rival, help carry or rescue | F | Y |
+| Throw loot or a lifted rival | Q | Left bumper |
 | Jump or vault | Space | A |
-| Dash or tackle | C | B |
+| Dash, tackle or knock out | C | B |
 | Sniff for loot | R | Right bumper |
 | Call for help | X | Select |
 | Play dead | Z | Left stick click |
@@ -36,7 +51,7 @@ Rooms use PeerJS signaling and WebRTC data channels. Direct pairing exchanges th
 | Rotate / zoom | J and L / scroll wheel | Right stick to rotate |
 | Menu | Escape | On-screen pause button |
 
-Touch controls appear on touch devices. Drag gently to sneak or all the way to sprint. Landscape orientation gives the controls more room.
+Touch controls appear on touch devices. Toggle **Sneak** or drag gently to move quietly. Push all the way to sprint. Use **Next** to change targets. Landscape orientation gives the controls more room.
 
 ## What to play
 
@@ -50,7 +65,7 @@ Touch controls appear on touch devices. Drag gently to sneak or all the way to s
 | Homeowner Havoc | The host guards the houses. Make seven tags or prevent the thieves from banking $2,000. |
 | Endless Night | Practice without a deadline. The host can finish from the pause menu. |
 
-Explore eight themed variations of the neighborhood. Select **Play solo → Story challenges** for eight objectives with three stars each. The den has fur colors, hats, decorations, career records and a 60-item collection book.
+Explore eight themed variations of the neighborhood. Select **Play solo → Story challenges** for eight objectives with three stars each. The den has fur colors, hats, decorations, career records and an 88-item collection book.
 
 ## Develop and test
 
@@ -77,6 +92,7 @@ Run the browser checks individually with ports 4173, 9000 and 3478 available. Se
 ## Architecture
 
 - `src/game.js` runs a fixed 30 Hz host simulation. It handles movement, inventory, throws, NPCs, match rules and scoring. `src/world.js` builds the seeded map, collision grid and shared navigation fields.
+- `src/stealth.js` handles sleep, perception, noise and the kitchen routine. `src/brawl.js` handles knockouts and throws. `src/rescue.js` handles transport, timed escape, rescue and pickup. `src/watch.js` draws the sight cones and sleep indicators.
 - `src/room.js` handles signaling, admission and connection lifecycle. The host accepts controls and sends independent state frames at 15 Hz. `src/wire.js` encodes dynamic state. Guests predict movement between authoritative snapshots.
 - `src/models.js`, `src/scenery.js` and `src/view.js` build the Three.js scene, batch rigid meshes, animate characters and draw labels. The models are generated in code. Audio is synthesized in the browser.
 - The app uses lightweight collision and projectile physics. The themed maps reuse a common four-property layout. There is no dedicated match server, server-side inventory, or host migration.
