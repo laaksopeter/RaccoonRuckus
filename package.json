@@ -9,7 +9,7 @@
     "test": "node --test tests/*.test.js",
     "format": "prettier --write src tests tools index.html package.json",
     "test:rooms": "node tools/multi.mjs",
-    "test:pair": "DIRECT=1 node tools/multi.mjs",
+    "test:pair": "node tools/multi.mjs --direct",
     "test:visual": "node tools/look.mjs"
   },
   "dependencies": {

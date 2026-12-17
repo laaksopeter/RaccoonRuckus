@@ -31,7 +31,7 @@ async function seats(p, n) {
 try {
   const host = await player("Dad");
   let guests = [];
-  if (!process.env.DIRECT) {
+  if (!process.env.DIRECT && !process.argv.includes("--direct")) {
     await click(host, "host");
     const code = await host.locator("span.code").innerText({ timeout: 18000 });
     console.log("Room opened");
