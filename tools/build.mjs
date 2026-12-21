@@ -42,3 +42,14 @@ for (let dep of [
 }
 await writeFile("dist/NOTICE.txt", notice);
 await writeFile("dist/.nojekyll", "\n");
+await copyFile("ruckus.html", "dist/ruckus.html");
+await build({
+  entryPoints: ["neighborhood/main.js"],
+  outfile: "dist/block.js",
+  bundle: true,
+  minify: true,
+  legalComments: "inline",
+  target: ["es2022"],
+  format: "esm",
+  loader: { ".woff2": "dataurl" },
+});

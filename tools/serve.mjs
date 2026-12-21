@@ -7,7 +7,17 @@ if (process.env.LOCAL_SIGNAL)
 createServer(async (req, res) => {
   const path = new URL(req.url, "http://localhost").pathname;
   const file = path === "/" ? "index.html" : path.slice(1);
-  if (!["index.html", "game.css", "game.js", "NOTICE.txt"].includes(file)) {
+  if (
+    ![
+      "index.html",
+      "block.js",
+      "block.css",
+      "ruckus.html",
+      "game.css",
+      "game.js",
+      "NOTICE.txt",
+    ].includes(file)
+  ) {
     res.writeHead(404).end();
     return;
   }

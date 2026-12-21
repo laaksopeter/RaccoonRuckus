@@ -2,7 +2,7 @@ import "./serve.mjs";
 import { launch, open } from "./check.mjs";
 let b = await launch();
 try {
-  let p = await open(b),
+  let p = await open(b, "http://127.0.0.1:4173/ruckus.html"),
     take = async (n) => {
       await p.waitForTimeout(390);
       await p.screenshot({ path: "/tmp/rr" + n + ".jpg", quality: 90 });

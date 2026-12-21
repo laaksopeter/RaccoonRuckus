@@ -7,10 +7,11 @@
     "build": "node tools/build.mjs",
     "start": "node tools/serve.mjs",
     "test": "node --test tests/*.test.js",
-    "format": "prettier --write src tests tools index.html package.json",
+    "format": "prettier --write src neighborhood tests tools index.html ruckus.html package.json",
     "test:rooms": "node tools/multi.mjs",
     "test:pair": "node tools/multi.mjs --direct",
-    "test:visual": "node tools/look.mjs"
+    "test:visual": "node tools/look.mjs",
+    "test:block": "node tools/blocksolo.mjs && node tools/blocksolo.mjs --touch && node tools/blockcheck.mjs && node tools/blockcheck.mjs --direct"
   },
   "dependencies": {
     "@fontsource/lilita-one": "5.3.1",

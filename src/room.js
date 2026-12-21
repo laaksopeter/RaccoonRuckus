@@ -68,8 +68,11 @@ function pairing(pc) {
 }
 const timeout = (delay) => new Promise((r) => setTimeout(r, delay));
 export class Room {
-  constructor(profile, callbacks) {
-    this.profile = identity(profile);
+  constructor(profile, callbacks, codec = {}) {
+    this.identify = codec.profile || identity;
+    this.normalize = codec.normalize || normalizeInput;
+    this.key = codec.key || key;
+    this.profile = this.identify(profile);
     this.events = callbacks;
     this.index = 0;
     this.clients = new Map();
@@ -88,7 +91,7 @@ export class Room {
     this.code = isHost ? token(7) : code;
     this.online = false;
     let peer = (this.peer = new Peer(
-      isHost ? key(this.code) : "rrguest-" + token(14),
+      isHost ? this.key(this.code) : "rrguest-" + token(14),
       signal,
     ));
     this.deadline = performance.now() + 14500;
@@ -100,7 +103,10 @@ export class Room {
         this.events.ready();
       } else
         this.connect(
-          peer.connect(key(code), { reliable: true, serialization: "json" }),
+          peer.connect(this.key(code), {
+            reliable: true,
+            serialization: "json",
+          }),
         );
     });
     peer.on("connection", (c) => (isHost ? this.accept(c) : c.close()));
@@ -208,7 +214,7 @@ export class Room {
         for (let [key, v] of this.reserved)
           if (v === slot) this.reserved.delete(key);
         this.reserved.set(m.id, slot);
-        this.crew[slot] = identity(m.profile);
+        this.crew[slot] = this.identify(m.profile);
         this.clients.set(slot, c);
         joined = true;
         c.last = performance.now();
@@ -219,7 +225,7 @@ export class Room {
       if (this.clients.get(slot) !== c) return;
       c.last = performance.now();
       if (m.kind === "input" && m.value && typeof m.value === "object")
-        this.events.input(slot, normalizeInput(m.value), m.seed);
+        this.events.input(slot, this.normalize(m.value), m.seed);
     });
   }
   remove(i, c) {

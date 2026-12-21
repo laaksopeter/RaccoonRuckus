@@ -59,6 +59,11 @@ function tone(
 }
 export function play(k, pan = 0) {
   if (!fx) return;
+  if (k === "motor") {
+    tone(77, 0, 0.35, 0.048, "triangle", 0, 64);
+    tone(89, 0.09, 0.27, 0.04, "triangle", 0, 75);
+    return;
+  }
   let notes = {
     pop: [340],
     bank: [523, 659, 784, 1047],

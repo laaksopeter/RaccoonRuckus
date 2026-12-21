@@ -5,7 +5,7 @@ process.env.LOCAL_SIGNAL = "1";
 await import("./serve.mjs");
 const browser = await launch(),
   errors = [];
-const url = process.env.GAME_URL || "http://127.0.0.1:4173/?local";
+const url = process.env.GAME_URL || "http://127.0.0.1:4173/ruckus.html?local";
 const click = (p, id) =>
   p
     .locator('[data-cmd="' + id + '"]')
